@@ -69,6 +69,30 @@ object BleNear {
         return (s <= th) to dist(p, s)
     }
 
+    /**
+     * 열기 타이밍 스스로 맞추기: 도착(차 바로 옆)했을 때 몇 초 전에 열렸는지(margin, 음수=도착 뒤에 열림)를 목표와 비교해
+     * '열기 누르는 거리'를 조금씩(한 번에 최대 5m) 조절. 너무 일찍 열렸으면 거리를 줄이고, 기다렸으면 늘림.
+     */
+    fun tuneTiming(p: Prefs, marginSec: Double) {
+        if (!p.tuneArmed) return
+        p.tuneArmed = false; p.lateArrivalAt = 0
+        val err = marginSec - p.timingTargetSec
+        val delta = Math.round((-err * 0.8).coerceIn(-5.0, 5.0)).toInt()
+        val old = p.pressMeters
+        val nw = if (p.timingAuto) (old + delta).coerceIn(5, 40) else old
+        val sec = Math.round(Math.abs(marginSec)).toInt()
+        p.lastMarginSec = Math.round(marginSec).toInt().toString()
+        val txt = if (marginSec >= 0) "도착 ${sec}초 전에 열림" else "도착 ${sec}초 뒤에 열림(기다림)"
+        if (nw != old) { p.pressMeters = nw; p.log("⏱ 열기 타이밍: $txt (목표 ${p.timingTargetSec}초 전) → 열기 누르는 거리 ${old}→${nw}m") }
+        else p.log("⏱ 열기 타이밍: $txt (목표 ${p.timingTargetSec}초 전)" + if (p.timingAuto) " — 거리 그대로" else "")
+    }
+    /** 도착한 뒤에야 디지털키로 열린 경우(기다림): 열린 시점에 늦은 만큼을 기록해 학습 */
+    fun onDkPress(p: Prefs) {
+        val now = System.currentTimeMillis()
+        if (p.tuneArmed && p.lateArrivalAt > 0 && now - p.lateArrivalAt < 120_000) tuneTiming(p, -((now + 2500 - p.lateArrivalAt) / 1000.0))
+        p.lateArrivalAt = 0
+    }
+
     /** 차 신호를 받을 때마다 호출: 최근 세기·20초 최대값 기록 */
     fun remember(p: Prefs, rssi: Int) {
         addSample(rssi)
@@ -283,6 +307,9 @@ class BleNearReceiver : BroadcastReceiver() {
                 p.arrivedDone = true
                 val dkDone = p.lastDkUnlockAt >= p.lastUnlockAt   // 이번 접근에서 디지털키로 이미 열었는지
                 val remote = !dkDone && p.arrivalRemote
+                // ⏱ 이번 접근의 타이밍 측정: 디지털키로 이미 열었다면 도착 몇 초 전에 열렸는지, 아직이면 기다리는 중(열릴 때 기록)
+                if (p.tuneArmed) { if (dkDone) BleNear.tuneTiming(p, (now - p.lastDkUnlockAt - 2500) / 1000.0) else p.lateArrivalAt = now }
+                KiaAutoService.approachMode = false   // 도착했으니 기다리지 않고 바로 누름
                 p.log("차 바로 옆 도착 (${BleNear.dist(p, sm)}, 기준 ${p.arrivalMeters}m) → " +
                     if (dkDone) "30초 자동잠금 대비 디지털키로 다시 열기"
                     else if (remote) "디지털키로 아직 못 열어서 원격으로도 열기" else "다시 열기")
@@ -316,6 +343,9 @@ class BleNearReceiver : BroadcastReceiver() {
         p.arrivedDone = false
         // 감시는 끄지 않음: 바로 옆 도착(②)을 한 번 더 잡기 위해 계속 들음 (시동 켜면 자동 중지)
         Jobs.cancelLock(ctx)
+        // ⏱ 원격을 안 쓰는(디지털키 전용) 열기에서만: 디지털키가 붙어도 도착할 거리에 올 때까지 기다렸다가 누름 + 타이밍 학습
+        KiaAutoService.approachMode = p.timingOn && !p.approachRemote
+        p.tuneArmed = KiaAutoService.approachMode; p.lateArrivalAt = 0
         if (p.autoUnlock) { KiaAutoService.dkOnly = !p.approachRemote; Jobs.unlockNow(ctx) } else Notifier.askUnlock(ctx)
     }
 }

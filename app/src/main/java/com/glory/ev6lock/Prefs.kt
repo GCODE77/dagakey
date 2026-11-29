@@ -119,6 +119,32 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("offBonusM", 10)
         set(v) = sp.edit().putInt("offBonusM", v).apply()
 
+    // ── 도착 타이밍: 디지털키가 붙어도 도착할 거리에 올 때까지 기다렸다가 열기 (+ 스스로 맞춤) ──
+    /** 도착 타이밍에 맞춰 열기 (끄면 디지털키가 붙는 즉시 열기) */
+    var timingOn: Boolean
+        get() = sp.getBoolean("timingOn", true)
+        set(v) = sp.edit().putBoolean("timingOn", v).apply()
+    /** 이 거리(약 m) 안에 오면 디지털키로 열기 — 디지털키는 10~30m에서 붙지만 열기는 이 거리까지 기다림 */
+    var pressMeters: Int
+        get() = sp.getInt("pressMeters", 12)
+        set(v) = sp.edit().putInt("pressMeters", v).apply()
+    /** 도착할 때마다 몇 초 전에 열렸는지 재서 위 거리를 스스로 조절 */
+    var timingAuto: Boolean
+        get() = sp.getBoolean("timingAuto", true)
+        set(v) = sp.edit().putBoolean("timingAuto", v).apply()
+    /** 도착 몇 초 전에 열리면 좋은지 (목표). 열기 동작 자체가 2~3초 걸림 */
+    var timingTargetSec: Int
+        get() = sp.getInt("timingTargetSec", 4)
+        set(v) = sp.edit().putInt("timingTargetSec", v).apply()
+    /** 이번 접근을 타이밍 학습에 쓰는지 / 도착했는데 아직 못 열린 시각 / 최근 측정값(초, 음수=도착 뒤에 열림) */
+    var tuneArmed: Boolean
+        get() = sp.getBoolean("tuneArmed", false)
+        set(v) = sp.edit().putBoolean("tuneArmed", v).apply()
+    var lateArrivalAt: Long
+        get() = sp.getLong("lateArrivalAt", 0)
+        set(v) = sp.edit().putLong("lateArrivalAt", v).apply()
+    var lastMarginSec by str("lastMarginSec")
+
     // ── 제어탭 문 상태 확인 (기아 앱 제어탭은 아래로 당겨야 새로고침됨) ──
     /** 제어탭에서 문 상태를 읽어 판단 (끄면 예전 방식) */
     var doorCheck: Boolean
@@ -146,7 +172,7 @@ class Prefs(ctx: Context) {
         "leaveRemote", "motionSave", "deepSave", "autoLock", "approach", "autoUnlock", "masterOn", "autoUpdate", "homeSsid",
         "widgetOrder", "bleAddr", "bleRef", "calSamples", "carBt", "carBtName", "idleMin", "deepMin", "suggestMin", "arrivalM",
         "walkSteps", "leaveWatchMin", "brakeCount", "relock", "autoRelock", "doorCheck", "doorStableSec", "refreshWaitSec",
-        "verifyRefreshSec", "verifyTimeoutSec", "offBonusM")
+        "verifyRefreshSec", "verifyTimeoutSec", "offBonusM", "timingOn", "pressMeters", "timingAuto", "timingTargetSec")
 
     fun exportCode(): String {
         val sb = StringBuilder()

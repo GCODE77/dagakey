@@ -723,6 +723,36 @@ class MainActivity : ComponentActivity() {
                     p.offBonusM = it; p.log("설정 저장: 화면 꺼짐 추가 거리 ${it}m")
                 }
                 Text("화면이 꺼져 있으면 안드로이드가 블루투스 검색을 느리게 해서 신호를 늦게 받아요. 그만큼 미리 시작해서 도착 전에 열리게 해요.", fontSize = 12.sp, color = Sub)
+
+                // ── ⏱ 도착 타이밍 ──
+                var tOn by remember { mutableStateOf(p.timingOn) }
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card1).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("⏱ 도착 타이밍에 맞춰 열기", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Txt)
+                            Text("디지털키는 10~30m에서 붙지만 바로 열지 않고, 도착하기 몇 초 전쯤에 탁 열어요. 도착해서 기다리지 않고, 차가 오래 열려 있지도 않아요. (멀리서 원격 열기를 끈 상태에서 동작)",
+                                fontSize = 12.sp, color = Sub)
+                        }
+                        OnOffSwitch(tOn, { tOn = it; p.timingOn = it; p.log("도착 타이밍 열기 ${if (it) "켬" else "끔"}") })
+                    }
+                    Stepper("이 거리 안에 오면 열기 (약)", p.pressMeters, "m", 5, 40, listOf(8, 10, 12, 15, 20, 25, 30)) {
+                        p.pressMeters = it; p.log("설정 저장: 열기 누르는 거리 약 ${it}m")
+                    }
+                    var tAuto by remember { mutableStateOf(p.timingAuto) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("자동으로 맞추기", fontSize = 14.sp, color = Txt)
+                            val last = p.lastMarginSec
+                            Text("도착할 때마다 몇 초 전에 열렸는지 재서 위 거리를 스스로 조절해요" +
+                                (if (last.isNotBlank()) "\n최근: " + (last.toIntOrNull()?.let { if (it >= 0) "도착 ${it}초 전에 열림" else "도착 ${-it}초 뒤에 열림(기다림)" } ?: last) else ""),
+                                fontSize = 12.sp, color = Sub)
+                        }
+                        OnOffSwitch(tAuto, { tAuto = it; p.timingAuto = it; p.log("타이밍 자동 맞추기 ${if (it) "켬" else "끔"}") })
+                    }
+                    Stepper("도착 몇 초 전에 열리게 (목표)", p.timingTargetSec, "초", 1, 20, listOf(2, 3, 4, 6, 8, 10)) {
+                        p.timingTargetSec = it; p.log("설정 저장: 도착 ${it}초 전에 열기")
+                    }
+                }
                 val n = p.calSamples.split(",").count { it.isNotBlank() }
                 Text("거리 자동 보정: 기록 ${n}개 · 차 옆(1m) 세기 ${p.bleRef1m}\n" +
                     "차에 타거나 차 옆에서 열기/잠금을 누를 때마다 그때 신호로 스스로 맞춰요. 쓸수록 정확해져요.",
