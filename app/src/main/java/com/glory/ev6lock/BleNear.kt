@@ -35,6 +35,7 @@ object BleNear {
     @Volatile var lastHeardAt = 0L
     /** 멀어진 뒤 가장 약했던 신호(중간값). 0=모름. 이보다 충분히 강해져야 '다가옴' */
     @Volatile var farMin = 0
+    @Volatile var strictUntil = 0L   // 오감지 직후엔 이 시각까지 '다가옴' 기준을 더 엄격하게
     @Synchronized private fun addSample(rssi: Int) {
         val now = System.currentTimeMillis()
         samples.addLast(now to rssi); lastHeardAt = now
@@ -263,7 +264,8 @@ class BleNearReceiver : BroadcastReceiver() {
         // ★ 화면이 꺼져 있으면 안드로이드가 블루투스 검색을 느리게 돌려 신호를 늦게 받음(도착해서야 열림)
         //   → 화면 꺼짐일 땐 열기 거리를 설정값만큼 더 늘려서 더 일찍 시작
         val screenOff = !(ctx.getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: true)
-        val th = if (screenOff) BleNear.rssiAt((p.unlockMeters + p.offBonusM).toDouble(), p.bleRef1m) else p.bleRssi
+        val th0 = if (screenOff) BleNear.rssiAt((p.unlockMeters + p.offBonusM).toDouble(), p.bleRef1m) else p.bleRssi
+        val th = if (now < BleNear.strictUntil) th0 + 8 else th0
 
         // '멀리 갔었음' 판단: 감시가 켜진 상태에서 60초 넘게 신호가 안 들렸거나, 중간값이 아주 약하면(약 25m+)
         // ★ 실측 버그: 잠근 직후 감시를 새로 켜면 '마지막으로 본 시각'이 오래전이라 바로 '멀어짐' → 2초 뒤 열림.

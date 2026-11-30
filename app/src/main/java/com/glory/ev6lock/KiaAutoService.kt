@@ -471,8 +471,10 @@ class KiaAutoService : AccessibilityService() {
         }
         // 원격을 먼저 보낸 열기는 걸어오는 시간을 고려해 오래 기다림
         val limitMs = if (remoteSent) 100_000 else if (dkOnly) 70_000 else 40_000
-        if (elapsed > limitMs && arrivalWait) {   // 디지털키는 붙었는데 도착 거리까지 안 옴 → 실패가 아니라 그냥 열지 않음
-            p.log("도착 타이밍 대기 — 가까이 오지 않아 열지 않음"); done(); return
+        if (arrivalWait && (elapsed > limitMs || elapsed > 55_000)) {   // 디지털키는 붙었는데 도착 거리까지 안 옴 → 실패가 아니라 그냥 열지 않음
+            // 건물 안에서 신호만 새어 온 '오감지'로 보고, 30분간은 기준을 8dB 더 엄격하게
+            BleNear.strictUntil = System.currentTimeMillis() + 30 * 60_000L
+            p.log("도착 타이밍 대기 — 가까이 오지 않아 열지 않음 (오감지로 보고 30분간 다가옴 기준 강화)"); done(); return
         }
         if (elapsed > limitMs) {
             // ★ 실패하기 전에 현재 문 상태부터 확인: 이미 원하는 상태면 실패가 아님 (11-24 17:36은 이미 잠겨 있었던 것으로 보임)
@@ -577,10 +579,12 @@ class KiaAutoService : AccessibilityService() {
             // ⏱ 도착 타이밍: 디지털키가 붙어도(보통 10~30m) 열기는 '열기 누르는 거리'까지 기다림
             //   → 도착 몇 초 전에 탁 열림. 차도 오래 열려 있지 않음(30초 뒤 저절로 다시 잠기는 일도 줄어듦)
             if (dkOnly && approachMode && p.timingOn) {
-                val smNow = BleNear.smooth(6_000)
-                if (smNow != null && smNow < BleNear.rssiAt(p.pressMeters.toDouble(), p.bleRef1m)) {
+                // ★ 실측(11-30 12:20/12:32 사무실 4층): 신호 값이 없으면 '가깝다'로 보고 열어버렸음 → 값이 없으면 '아직 멀다'로 취급
+                val nowMs2 = System.currentTimeMillis()
+                val smNow = BleNear.smooth(6_000) ?: (if (nowMs2 - p.lastRssiAt < 15_000) p.lastRssi else null)
+                if (smNow == null || smNow < BleNear.rssiAt(p.pressMeters.toDouble(), p.bleRef1m)) {
                     arrivalWait = true
-                    if (!arrivalWaitLogged) { arrivalWaitLogged = true; p.log("디지털키 연결됨 — 도착 타이밍 대기 (약 ${p.pressMeters}m 안에서 열기, 지금 ${BleNear.dist(p, smNow)})") }
+                    if (!arrivalWaitLogged) { arrivalWaitLogged = true; p.log("디지털키 연결됨 — 도착 타이밍 대기 (약 ${p.pressMeters}m 안에서 열기, 지금 ${if (smNow == null) "신호 없음" else BleNear.dist(p, smNow)})") }
                     return
                 }
             }
