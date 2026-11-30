@@ -271,10 +271,34 @@ class KiaAutoService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.packageName == KIA && event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
+            onKiaNotification(event.text?.joinToString(" ") ?: ""); return
+        }
         if (pendingAction.isBlank()) return
         if (event?.packageName != KIA) return
         h.removeCallbacks(processRunnable)
         h.postDelayed(processRunnable, 700)
+    }
+
+    /** 기아 '차량상태알림: 시동은 꺼져있으나 문이 잠기지 않았습니다' 알림 → 잠금 시도 */
+    private fun onKiaNotification(text: String) {
+        if (!text.contains("잠기지 않")) return
+        val p = Prefs(applicationContext)
+        val now = System.currentTimeMillis()
+        p.log("기아 알림: $text")
+        val why = when {
+            !p.alertLock || !p.masterOn -> "설정 꺼짐"
+            p.inCar -> "차 안(오디오 연결)이라 무시"
+            pendingAction.isNotBlank() -> "다른 동작 진행 중"
+            now - p.alertLockAt < 10 * 60_000 -> "10분 안에 이미 시도함"
+            now - p.lastUnlockAt < 3 * 60_000 -> "방금 열어서(3분 안) 무시"
+            else -> ""
+        }
+        if (why.isNotEmpty()) { p.log("알림으로 잠금 안 함 — $why"); return }
+        p.alertLockAt = now
+        p.log("'문이 잠기지 않았다' 알림 → 잠금 시도")
+        dkOnly = false   // 디지털키가 안 붙어 있으면 원격으로
+        Jobs.scheduleLock(applicationContext, 0, force = true)
     }
 
     private val processRunnable = Runnable { process() }

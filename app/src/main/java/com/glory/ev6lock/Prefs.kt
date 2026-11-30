@@ -172,7 +172,7 @@ class Prefs(ctx: Context) {
         "leaveRemote", "motionSave", "deepSave", "autoLock", "approach", "autoUnlock", "masterOn", "autoUpdate", "homeSsid",
         "widgetOrder", "bleAddr", "bleRef", "calSamples", "carBt", "carBtName", "idleMin", "deepMin", "suggestMin", "arrivalM",
         "walkSteps", "leaveWatchMin", "brakeCount", "relock", "autoRelock", "doorCheck", "doorStableSec", "refreshWaitSec",
-        "verifyRefreshSec", "verifyTimeoutSec", "offBonusM", "timingOn", "pressMeters", "timingAuto", "timingTargetSec")
+        "verifyRefreshSec", "verifyTimeoutSec", "offBonusM", "timingOn", "pressMeters", "timingAuto", "timingTargetSec", "alertLock")
 
     fun exportCode(): String {
         val sb = StringBuilder()
@@ -361,6 +361,13 @@ class Prefs(ctx: Context) {
     var leaveRemote: Boolean
         get() = sp.getBoolean("leaveRemote", true)
         set(v) = sp.edit().putBoolean("leaveRemote", v).apply()
+    /** 기아 '문이 잠기지 않았습니다' 알림이 오면 잠금 시도 (기본 켬) */
+    var alertLock: Boolean
+        get() = sp.getBoolean("alertLock", true)
+        set(v) = sp.edit().putBoolean("alertLock", v).apply()
+    var alertLockAt: Long
+        get() = sp.getLong("alertLockAt", 0)
+        set(v) = sp.edit().putLong("alertLockAt", v).apply()
     /** 차 감시(BLE 검색)가 켜진 시각 — 꺼져 있던 동안을 '신호 없음(멀리 감)'으로 오인하지 않기 위해 */
     var scanOn: Boolean
         get() = sp.getBoolean("scanOn", false)

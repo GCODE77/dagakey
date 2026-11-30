@@ -833,6 +833,14 @@ class MainActivity : ComponentActivity() {
                     }
                     OnOffSwitch(lockRemote, { lockRemote = it; p.leaveRemote = it; p.log("자동 잠금 원격 ${if (it) "허용" else "끔"}") })
                 }
+                var alertOn by remember { mutableStateOf(p.alertLock) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("'문이 잠기지 않았습니다' 알림 오면 잠금", fontSize = 14.sp, color = Txt)
+                        Text("켬(권장): 기아 앱의 차량상태알림(시동 꺼짐·문 안 잠김)이 오면 바로 잠금을 시도해요. 차 안에 있거나 방금 열었을 땐 무시해요", fontSize = 12.sp, color = Sub)
+                    }
+                    OnOffSwitch(alertOn, { alertOn = it; p.alertLock = it; p.log("문 안 잠김 알림 잠금 ${if (it) "켬" else "끔"}") })
+                }
             }
 
             // ── 3. 차 연결 ──
