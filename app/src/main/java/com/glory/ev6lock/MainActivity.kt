@@ -303,7 +303,7 @@ class MainActivity : ComponentActivity() {
                         applyAuto(); tick++
                     }
                     AutoRow(R.drawable.ic_btn_unlock, Blue.copy(alpha = 0.25f), "다가가면 열기",
-                        if (approachOn) "약 ${uM}m${if (p.offBonusM > 0) "(화면 꺼지면 ${uM + p.offBonusM}m)" else ""} 안으로 오면 자동으로 열어요" else "다가가도 자동으로 열지 않아요",
+                        if (approachOn) "약 ${uM}m${if (p.offBonusM > 0) "(화면 꺼지면 ${uM + p.offBonusM}m)" else ""}에서 깨우고${if (p.timingOn) " → ${p.pressMeters}m 안에서" else ""} 자동으로 열어요" else "다가가도 자동으로 열지 않아요",
                         approachOn, master) {
                         approachOn = it; p.approachUnlock = it
                         p.log("다가가면 열기 ${if (it) "켬" else "끔"}"); applyAuto()
@@ -703,7 +703,7 @@ class MainActivity : ComponentActivity() {
             // ── 1. 다가가면 열기 ──
             var metersNow by remember { mutableStateOf(p.unlockMeters) }
             var stepsNow by remember { mutableStateOf(p.stepThreshold) }
-            Section("다가가면 열기", "약 ${metersNow}m 안으로 걸어오면 디지털키로 열기", open0 = true,
+            Section("다가가면 열기", "약 ${metersNow}m에서 깨우고 → 약 ${p.pressMeters}m 안에서 열기", open0 = true,
                 icon = R.drawable.ic_btn_unlock, iconBg = Blue.copy(alpha = 0.22f)) {
                 val (nowTxt, nowColor) = remember(live) {
                     val age = (System.currentTimeMillis() - p.lastRssiAt) / 1000
@@ -714,28 +714,30 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 Text(nowTxt, fontSize = 14.sp, color = nowColor, fontWeight = FontWeight.SemiBold)
-                Stepper("이 거리 안으로 걸어오면 열기 시작 (약)", p.unlockMeters, "m", 2, 80, listOf(10, 20, 30, 40, 50, 60, 70, 80)) {
+                Text("차에 다가가면 2단계로 움직여요\n① 깨우기: 멀리서 화면을 켜고 기아 앱을 띄워 디지털키 연결을 준비 (아직 안 열림)\n② 열기: 가까이 오면 실제로 문을 엽니다", fontSize = 12.sp, color = Txt)
+                Stepper("① 깨우기 거리 — 이 안으로 걸어오면 준비 시작 (약)", p.unlockMeters, "m", 2, 80, listOf(10, 20, 30, 40, 50, 60, 70, 80)) {
                     p.unlockMeters = it; metersNow = it; p.log("열기 거리 저장: 약 ${it}m (세기 ${p.bleRssi} 이상)")
                 }
-                Text("이 거리에서 화면을 켜고 기아 앱을 미리 띄워요. 실제로 열리는 건 디지털키가 붙는 순간(보통 10~30m)이라, 더 멀리서 시작할수록 도착 전에 열려 있어요. " +
-                    "너무 멀게(60m↑) 하면 신호가 약해 놓치거나 엉뚱한 곳에서 시작할 수 있어요. 추천 40~50m.", fontSize = 12.sp, color = Sub)
-                Stepper("화면이 꺼져 있을 땐 더 일찍 (추가 거리)", p.offBonusM, "m", 0, 40, listOf(0, 5, 10, 15, 20, 30)) {
+                Text("이 거리에서 화면을 켜고 기아 앱을 미리 띄워요. 여기서는 열지 않아요. " +
+                    "너무 멀게(60m↑) 하면 신호가 약해 놓치거나 건물 너머 차를 잘못 감지할 수 있어요. 추천 30~45m.", fontSize = 12.sp, color = Sub)
+                Stepper("① 화면 꺼짐일 땐 깨우기 거리에 더하기", p.offBonusM, "m", 0, 40, listOf(0, 5, 10, 15, 20, 30)) {
                     p.offBonusM = it; p.log("설정 저장: 화면 꺼짐 추가 거리 ${it}m")
                 }
-                Text("화면이 꺼져 있으면 안드로이드가 블루투스 검색을 느리게 해서 신호를 늦게 받아요. 그만큼 미리 시작해서 도착 전에 열리게 해요.", fontSize = 12.sp, color = Sub)
+                Text("화면이 꺼져 있으면 안드로이드가 블루투스 검색을 느리게 해서 신호를 늦게 받아요. 그래서 화면이 꺼진 동안만 깨우기 거리를 이만큼 늘려요. " +
+                    "(지금: 화면 켜짐 ${p.unlockMeters}m / 꺼짐 ${p.unlockMeters + p.offBonusM}m)", fontSize = 12.sp, color = Sub)
 
                 // ── ⏱ 도착 타이밍 ──
                 var tOn by remember { mutableStateOf(p.timingOn) }
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card1).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text("⏱ 도착 타이밍에 맞춰 열기", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Txt)
-                            Text("디지털키는 10~30m에서 붙지만 바로 열지 않고, 도착하기 몇 초 전쯤에 탁 열어요. 도착해서 기다리지 않고, 차가 오래 열려 있지도 않아요. (멀리서 원격 열기를 끈 상태에서 동작)",
+                            Text("② ⏱ 도착 직전에 열기", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Txt)
+                            Text("켜면: 디지털키가 붙어도(보통 10~30m) 바로 열지 않고 아래 '열기 거리'에 올 때까지 기다렸다 열어요. 도착해서 기다리지 않고 차도 오래 열려 있지 않아요.\n끄면: 디지털키가 붙는 즉시 열어요. (멀리서 원격 열기를 끈 상태에서 동작)",
                                 fontSize = 12.sp, color = Sub)
                         }
                         OnOffSwitch(tOn, { tOn = it; p.timingOn = it; p.log("도착 타이밍 열기 ${if (it) "켬" else "끔"}") })
                     }
-                    Stepper("이 거리 안에 오면 열기 (약)", p.pressMeters, "m", 5, 40, listOf(8, 10, 12, 15, 20, 25, 30)) {
+                    Stepper("② 열기 거리 — 이 안에 오면 실제로 열기 (약)", p.pressMeters, "m", 5, 40, listOf(8, 10, 12, 15, 20, 25, 30)) {
                         p.pressMeters = it; p.log("설정 저장: 열기 누르는 거리 약 ${it}m")
                     }
                     var tAuto by remember { mutableStateOf(p.timingAuto) }
