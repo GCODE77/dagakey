@@ -841,6 +841,10 @@ class MainActivity : ComponentActivity() {
                     }
                     OnOffSwitch(alertOn, { alertOn = it; p.alertLock = it; p.log("문 안 잠김 알림 잠금 ${if (it) "켬" else "끔"}") })
                 }
+                Stepper("알림 온 뒤 잠그기까지 기다리는 시간", p.alertDelaySec, "초", 0, 1800, listOf(0, 10, 30, 60, 120, 300, 600)) {
+                    p.alertDelaySec = it; p.log("설정 저장: 문 안 잠김 알림 후 ${it}초 뒤 잠금")
+                }
+                Text("0이면 알림이 오자마자 바로 잠금(원격 포함)을 시도해요. 값을 넣으면 그만큼 기다렸다가 시도하고, 그 사이 차에 타거나 직접 잠그거나 열면 취소해요. (60=1분, 300=5분)", fontSize = 12.sp, color = Sub)
             }
 
             // ── 3. 차 연결 ──

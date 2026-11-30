@@ -296,6 +296,23 @@ class KiaAutoService : AccessibilityService() {
         }
         if (why.isNotEmpty()) { p.log("알림으로 잠금 안 함 — $why"); return }
         p.alertLockAt = now
+        val delay = p.alertDelaySec
+        if (delay <= 0) { runAlertLock(p, now); return }
+        p.log("'문이 잠기지 않았다' 알림 → ${if (delay >= 60 && delay % 60 == 0) "${delay / 60}분" else "${delay}초"} 뒤 잠금 시도")
+        h.postDelayed({ runAlertLock(p, now) }, delay * 1000L)
+    }
+
+    private fun runAlertLock(p: Prefs, notifiedAt: Long) {
+        val now = System.currentTimeMillis()
+        val why = when {
+            !p.alertLock || !p.masterOn -> "설정 꺼짐"
+            p.inCar -> "그 사이 차에 탐"
+            p.lastLockAt > notifiedAt -> "그 사이 이미 잠금"
+            p.lastUnlockAt > notifiedAt -> "그 사이 열었음"
+            pendingAction.isNotBlank() -> "다른 동작 진행 중"
+            else -> ""
+        }
+        if (why.isNotEmpty()) { p.log("알림 잠금 취소 — $why"); return }
         p.log("'문이 잠기지 않았다' 알림 → 잠금 시도")
         dkOnly = false   // 디지털키가 안 붙어 있으면 원격으로
         Jobs.scheduleLock(applicationContext, 0, force = true)

@@ -172,7 +172,7 @@ class Prefs(ctx: Context) {
         "leaveRemote", "motionSave", "deepSave", "autoLock", "approach", "autoUnlock", "masterOn", "autoUpdate", "homeSsid",
         "widgetOrder", "bleAddr", "bleRef", "calSamples", "carBt", "carBtName", "idleMin", "deepMin", "suggestMin", "arrivalM",
         "walkSteps", "leaveWatchMin", "brakeCount", "relock", "autoRelock", "doorCheck", "doorStableSec", "refreshWaitSec",
-        "verifyRefreshSec", "verifyTimeoutSec", "offBonusM", "timingOn", "pressMeters", "timingAuto", "timingTargetSec", "alertLock")
+        "verifyRefreshSec", "verifyTimeoutSec", "offBonusM", "timingOn", "pressMeters", "timingAuto", "timingTargetSec", "alertLock", "alertDelaySec")
 
     fun exportCode(): String {
         val sb = StringBuilder()
@@ -365,6 +365,10 @@ class Prefs(ctx: Context) {
     var alertLock: Boolean
         get() = sp.getBoolean("alertLock", true)
         set(v) = sp.edit().putBoolean("alertLock", v).apply()
+    /** 알림이 온 뒤 몇 초 기다렸다가 잠글지 (0 = 즉시) */
+    var alertDelaySec: Int
+        get() = sp.getInt("alertDelaySec", 0)
+        set(v) = sp.edit().putInt("alertDelaySec", v).apply()
     var alertLockAt: Long
         get() = sp.getLong("alertLockAt", 0)
         set(v) = sp.edit().putLong("alertLockAt", v).apply()
