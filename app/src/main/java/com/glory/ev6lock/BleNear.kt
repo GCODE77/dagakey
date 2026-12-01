@@ -35,6 +35,8 @@ object BleNear {
     @Volatile var lastHeardAt = 0L
     /** 멀어진 뒤 가장 약했던 신호(중간값). 0=모름. 이보다 충분히 강해져야 '다가옴' */
     @Volatile var farMin = 0
+    @Volatile var lastTraceAt = 0L
+    @Volatile var traceCount = 0
     @Volatile var strictUntil = 0L   // 오감지 직후엔 이 시각까지 '다가옴' 기준을 더 엄격하게
     @Synchronized private fun addSample(rssi: Int) {
         val now = System.currentTimeMillis()
@@ -78,9 +80,12 @@ object BleNear {
         if (!p.tuneArmed) return
         p.tuneArmed = false; p.lateArrivalAt = 0
         val err = marginSec - p.timingTargetSec
-        val delta = Math.round((-err * 0.8).coerceIn(-5.0, 5.0)).toInt()
+        // ★ 실측(12-01 06:24): 한 번 '너무 일찍'이라고 거리를 12→9m로 줄였더니 다음엔 도착 뒤에야 열림
+        //   → 늦으면 크게(+2~8m) 늘리고, 일찍 열린 건 4초 넘게 차이날 때만 최대 2m씩 천천히 줄임. 최소 10m
+        val delta = if (err < 0) Math.round(-err * 1.2 + 2).toInt().coerceIn(2, 8)
+                    else if (err >= 4) -Math.round(err * 0.3).toInt().coerceIn(1, 2) else 0
         val old = p.pressMeters
-        val nw = if (p.timingAuto) (old + delta).coerceIn(5, 40) else old
+        val nw = if (p.timingAuto) (old + delta).coerceIn(10, 40) else old
         val sec = Math.round(Math.abs(marginSec)).toInt()
         p.lastMarginSec = Math.round(marginSec).toInt().toString()
         val txt = if (marginSec >= 0) "도착 ${sec}초 전에 열림" else "도착 ${sec}초 뒤에 열림(기다림)"
@@ -281,6 +286,12 @@ class BleNearReceiver : BroadcastReceiver() {
         }
         if (p.farSinceLeave) { if (BleNear.farMin == 0 || sm < BleNear.farMin) BleNear.farMin = sm } else BleNear.farMin = 0
         if (now - p.lastSeenAt > 5_000) p.lastSeenAt = now   // 기록은 5초에 한 번만
+        // 분석용: 다가오는 동안 신호가 언제 얼마나 들어오는지 (3초에 한 줄, 한 번 접근에 최대 25줄)
+        if (p.farSinceLeave && !p.inCar && now - BleNear.lastTraceAt > 3_000 && BleNear.traceCount < 25 &&
+            sm >= BleNear.rssiAt(70.0, p.bleRef1m) && now - p.lastUnlockAt > 10 * 60_000) {
+            BleNear.lastTraceAt = now; BleNear.traceCount++
+            p.log("신호 추적: 지금 ${BleNear.dist(p, best)} · 중간값 ${BleNear.dist(p, sm)} (깨우기 기준 ${if (screenOff) "꺼짐" else "켜짐"} ${BleNear.dist(p, th)})")
+        }
         if (sm < th) return   // 아직 멀다
         // ★ 최소 2번 인식: 설정 거리 안 신호가 최근 8초에 2번 이상 잡혀야 '다가옴'
         //   (화면 꺼짐 중엔 신호가 드문드문 와서 12초로 넓히고, 기준보다 6dB 이상 세면 1번만 잡혀도 인정)
@@ -342,6 +353,7 @@ class BleNearReceiver : BroadcastReceiver() {
         }
         KiaAutoService.instance?.stopLeaveWatch()   // 다가오는 걸음을 멀어짐으로 오인 방지
         p.lastUnlockAt = now
+        BleNear.traceCount = 0
         p.arrivedDone = false
         // 감시는 끄지 않음: 바로 옆 도착(②)을 한 번 더 잡기 위해 계속 들음 (시동 켜면 자동 중지)
         Jobs.cancelLock(ctx)

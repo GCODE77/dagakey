@@ -622,7 +622,8 @@ class KiaAutoService : AccessibilityService() {
             if (dkOnly && approachMode && p.timingOn) {
                 // ★ 실측(11-30 12:20/12:32 사무실 4층): 신호 값이 없으면 '가깝다'로 보고 열어버렸음 → 값이 없으면 '아직 멀다'로 취급
                 val nowMs2 = System.currentTimeMillis()
-                val smNow = BleNear.smooth(6_000) ?: (if (nowMs2 - p.lastRssiAt < 15_000) p.lastRssi else null)
+                // 최근 4초 중간값(반응 빠르게) → 없으면 8초 → 없으면 마지막 값
+                val smNow = BleNear.smooth(4_000) ?: BleNear.smooth(8_000) ?: (if (nowMs2 - p.lastRssiAt < 15_000) p.lastRssi else null)
                 if (smNow == null || smNow < BleNear.rssiAt(p.pressMeters.toDouble(), p.bleRef1m)) {
                     arrivalWait = true
                     if (!arrivalWaitLogged) { arrivalWaitLogged = true; p.log("디지털키 연결됨 — 도착 타이밍 대기 (약 ${p.pressMeters}m 안에서 열기, 지금 ${if (smNow == null) "신호 없음" else BleNear.dist(p, smNow)})") }
