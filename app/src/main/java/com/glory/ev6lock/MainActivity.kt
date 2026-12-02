@@ -788,6 +788,10 @@ class MainActivity : ComponentActivity() {
                 Stepper("'차 바로 옆'으로 보는 거리 (약)", p.arrivalMeters, "m", 1, 10, listOf(1, 2, 3, 4, 5, 8)) {
                     p.arrivalMeters = it; arrM = it; p.log("설정 저장: 차 바로 옆 거리 약 ${it}m")
                 }
+                Stepper("열기 재시도 횟수 (앱 다시 띄우기·'연결하기' 누르기)", p.retryMax, "번", 0, 10, listOf(0, 1, 2, 3, 5, 6)) {
+                    p.retryMax = it; p.log("설정 저장: 열기 재시도 ${it}번")
+                }
+                Text("디지털키가 안 붙을 때 기아 앱을 다시 띄우고 '연결하기'를 누르는 최대 횟수예요. 적을수록 건물 안에서 오감지돼도 화면을 덜 가려요. 0이면 한 번만 시도하고 포기해요.", fontSize = 12.sp, color = Sub)
                 Stepper("'걷는 중'으로 보는 걸음 (최근 30초)", p.walkSteps, "걸음", 3, 40, listOf(3, 5, 8, 10, 15, 20)) {
                     p.walkSteps = it; p.log("설정 저장: 걷는 중 판단 30초에 ${it}걸음")
                 }

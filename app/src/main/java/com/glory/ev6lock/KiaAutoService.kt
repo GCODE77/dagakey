@@ -345,7 +345,8 @@ class KiaAutoService : AccessibilityService() {
     private var dkTaps = 0
     private var dkTapAt = 0L
     private fun tryConnectDk(root: AccessibilityNodeInfo) {
-        if (dkTaps >= 3 || System.currentTimeMillis() - dkTapAt < 8000) return
+        val maxTaps = if (pendingAction == "unlock" && approachMode) p.retryMax else 3
+        if (dkTaps >= maxTaps || System.currentTimeMillis() - dkTapAt < 8000) return
         val btn = findExact(root, setOf("디지털키연결하기"), visibleOnly = true) ?: return
         dkTaps++; dkTapAt = System.currentTimeMillis()
         val ok = clickOrTap(btn)
@@ -375,7 +376,9 @@ class KiaAutoService : AccessibilityService() {
         val now = System.currentTimeMillis()
         if (now - p.lastPocketFailAt > 24 * 3600_000L) Notifier.pocketTip(applicationContext)
         p.lastPocketFailAt = now
-        h.postDelayed({ if (deferred) { p.log("15분 지나 $what 대기 종료"); done() } }, 15 * 60_000)
+        // 다가가서 열기(디지털키 전용)는 오래 기다리면 엉뚱한 때 기아 앱이 튀어나옴 → 3분만 대기
+        val waitMin = if (pendingAction == "unlock" && approachMode) 3 else 15
+        h.postDelayed({ if (deferred) { p.log("${waitMin}분 지나 $what 대기 종료"); done() } }, waitMin * 60_000L)
     }
     private fun resumeDeferred() {
         if (!deferred || !isControl()) return
@@ -397,9 +400,10 @@ class KiaAutoService : AccessibilityService() {
                 // ★ 실측(11-26 17:36, 11-27 17:24): 주머니 속에서 화면이 다시 꺼져 기아 앱이 사라질 때 10초씩 기다려 3~4번 반복(40초↑)
                 //   → 화면이 꺼진 게 확인되면 2.5초 만에 바로 다시 켜고 실행 (최대 6번)
                 val scrOff = !(getSystemService(PowerManager::class.java)?.isInteractive ?: true)
-                if (waited >= (if (scrOff) 2_500 else 10_000) && relaunch < 6 && pendingAction != "trunk") {
+                val maxRe = if (pendingAction == "unlock" && approachMode) p.retryMax else 6
+                if (waited >= (if (scrOff) 2_500 else 10_000) && relaunch < maxRe && pendingAction != "trunk") {
                     relaunch++
-                    p.log("기아 앱이 안 떠서 다시 실행 ($relaunch/6)${if (scrOff) " — 화면 꺼짐" else ""} — 화면도 다시 켬")
+                    p.log("기아 앱이 안 떠서 다시 실행 ($relaunch/$maxRe)${if (scrOff) " — 화면 꺼짐" else ""} — 화면도 다시 켬")
                     wakeScreen()   // ★ 실측(11-25 19:00): 주머니 속에서 화면이 다시 꺼져 기아 앱이 사라짐 → 다시 실행할 때마다 화면 켜기도 다시
                     launchedAt = System.currentTimeMillis()   // ★ 실측(11-25 20:25:39): 같은 초에 (1/2)(2/2)가 연달아 올라감 → 바로 기준 시각 갱신
                     try { startActivity(Intent(this, WakeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -431,6 +435,18 @@ class KiaAutoService : AccessibilityService() {
         //   → 예전엔 이 창을 못 닫고 재시도만 반복했음. 이제: 창을 닫고, 잠시 기다렸다가 다시 (최대 5번)
         if (isControl() && allText.any { it.replace(" ", "").contains("이전에요청한원격서비스가완료되지") }) {
             handleBusyDialog(root, allText); return
+        }
+
+        // ★ 실측(12-02 12:17, 사무실 4층): "차량과의 거리가 멀어 근거리 원격제어가 불가능합니다. 10m 이내…" 안내창이 뜨는데도
+        //   앱을 다시 띄우고 '연결하기'를 반복해 점심시간 내내 다른 화면을 가림 → 확인을 눌러 닫고 이번 열기는 중단
+        if (isControl() && allText.any { val t = it.replace(" ", ""); t.contains("근거리원격제어가") || t.contains("10m이내의거리") }) {
+            findExact(root, setOf("확인"), visibleOnly = true)?.let { clickOrTap(it) }
+            if (pendingAction == "unlock" && approachMode) {
+                BleNear.strictUntil = System.currentTimeMillis() + 30 * 60_000L
+                p.log("기아 앱이 '차량과 거리가 멀어 근거리 제어 불가'라고 안내 → 확인을 눌러 닫고 이번 열기 중단 (30분간 다가옴 기준 강화)")
+                done()
+            } else p.log("기아 앱 '거리가 멀다' 안내창 → 확인으로 닫음")
+            return
         }
 
         if (pendingAction != "learn" && allText.any { it.contains("USB") && it.contains("디버깅") }) {

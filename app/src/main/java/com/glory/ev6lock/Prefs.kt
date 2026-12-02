@@ -172,7 +172,7 @@ class Prefs(ctx: Context) {
         "leaveRemote", "motionSave", "deepSave", "autoLock", "approach", "autoUnlock", "masterOn", "autoUpdate", "homeSsid",
         "widgetOrder", "bleAddr", "bleRef", "calSamples", "carBt", "carBtName", "idleMin", "deepMin", "suggestMin", "arrivalM",
         "walkSteps", "leaveWatchMin", "brakeCount", "relock", "autoRelock", "doorCheck", "doorStableSec", "refreshWaitSec",
-        "verifyRefreshSec", "verifyTimeoutSec", "offBonusM", "timingOn", "pressMeters", "timingAuto", "timingTargetSec", "alertLock", "alertDelaySec")
+        "verifyRefreshSec", "verifyTimeoutSec", "offBonusM", "timingOn", "pressMeters", "timingAuto", "timingTargetSec", "alertLock", "alertDelaySec", "retryMax")
 
     fun exportCode(): String {
         val sb = StringBuilder()
@@ -369,6 +369,10 @@ class Prefs(ctx: Context) {
     var alertDelaySec: Int
         get() = sp.getInt("alertDelaySec", 0)
         set(v) = sp.edit().putInt("alertDelaySec", v).apply()
+    /** 다가가서 열 때 기아 앱 다시 실행·'디지털 키 연결하기' 누르기를 최대 몇 번까지 할지 */
+    var retryMax: Int
+        get() = sp.getInt("retryMax", 3)
+        set(v) = sp.edit().putInt("retryMax", v).apply()
     var alertLockAt: Long
         get() = sp.getLong("alertLockAt", 0)
         set(v) = sp.edit().putLong("alertLockAt", v).apply()
