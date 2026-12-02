@@ -85,7 +85,7 @@ object BleNear {
         val delta = if (err < 0) Math.round(-err * 1.2 + 2).toInt().coerceIn(2, 8)
                     else if (err >= 4) -Math.round(err * 0.3).toInt().coerceIn(1, 2) else 0
         val old = p.pressMeters
-        val nw = if (p.timingAuto) (old + delta).coerceIn(10, 40) else old
+        val nw = if (p.timingAuto) (old + delta).coerceIn(10, maxOf(30, old)) else old
         val sec = Math.round(Math.abs(marginSec)).toInt()
         p.lastMarginSec = Math.round(marginSec).toInt().toString()
         val txt = if (marginSec >= 0) "도착 ${sec}초 전에 열림" else "도착 ${sec}초 뒤에 열림(기다림)"
