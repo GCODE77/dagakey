@@ -316,7 +316,8 @@ class BleNearReceiver : BroadcastReceiver() {
         if (sinceUnlock in 25_000..10 * 60_000) {
             val arr = BleNear.rssiAt(p.arrivalMeters.toDouble(), p.bleRef1m)
             if (p.arrivedDone && sm >= arr) skip(p, now, sm, "도착 단계는 이미 처리함 (연 뒤 10분 안)")
-            if (sm >= arr && !p.arrivedDone && BleNear.countAtLeast(arr, 6_000) >= 2) {
+            // ★ 도착 판단 지연 줄이기: 중간값·2번 인식을 기다리지 않고, 기준보다 6dB 이상 센 신호가 1번만 와도 바로 도착으로 처리
+            if (!p.arrivedDone && (best >= arr + 6 || (sm >= arr && BleNear.countAtLeast(arr, 6_000) >= 2))) {
                 p.arrivedDone = true
                 val dkDone = p.lastDkUnlockAt >= p.lastUnlockAt   // 이번 접근에서 디지털키로 이미 열었는지
                 val remote = !dkDone && p.arrivalRemote

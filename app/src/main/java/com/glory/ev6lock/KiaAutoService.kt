@@ -272,7 +272,12 @@ class KiaAutoService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.packageName == KIA && event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
-            onKiaNotification(event.text?.joinToString(" ") ?: ""); return
+            // ★ 실측(12-02 19:38): '문이 잠기지 않았습니다' 알림이 왔는데 반응 없음 → event.text가 비어 있을 수 있어 알림 자체(제목·내용)를 직접 읽음
+            val n = event.parcelableData as? android.app.Notification
+            val ex = n?.extras
+            val parts = listOfNotNull(ex?.getCharSequence(android.app.Notification.EXTRA_TITLE), ex?.getCharSequence(android.app.Notification.EXTRA_TEXT),
+                ex?.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT), n?.tickerText) + (event.text ?: emptyList())
+            onKiaNotification(parts.joinToString(" ")); return
         }
         if (pendingAction.isBlank()) return
         if (event?.packageName != KIA) return
@@ -282,10 +287,10 @@ class KiaAutoService : AccessibilityService() {
 
     /** 기아 '차량상태알림: 시동은 꺼져있으나 문이 잠기지 않았습니다' 알림 → 잠금 시도 */
     private fun onKiaNotification(text: String) {
-        if (!text.contains("잠기지 않")) return
         val p = Prefs(applicationContext)
         val now = System.currentTimeMillis()
-        p.log("기아 알림: $text")
+        p.log("기아 알림 수신: ${text.take(90).ifBlank { "(내용 없음)" }}")
+        if (!text.replace(" ", "").contains("잠기지않")) return
         val why = when {
             !p.alertLock || !p.masterOn -> "설정 꺼짐"
             p.inCar -> "차 안(오디오 연결)이라 무시"
