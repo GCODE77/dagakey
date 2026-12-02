@@ -172,7 +172,7 @@ class Prefs(ctx: Context) {
         "leaveRemote", "motionSave", "deepSave", "autoLock", "approach", "autoUnlock", "masterOn", "autoUpdate", "homeSsid",
         "widgetOrder", "bleAddr", "bleRef", "calSamples", "carBt", "carBtName", "idleMin", "deepMin", "suggestMin", "arrivalM",
         "walkSteps", "leaveWatchMin", "brakeCount", "relock", "autoRelock", "doorCheck", "doorStableSec", "refreshWaitSec",
-        "verifyRefreshSec", "verifyTimeoutSec", "offBonusM", "timingOn", "pressMeters", "timingAuto", "timingTargetSec", "alertLock", "alertDelaySec", "retryMax")
+        "verifyRefreshSec", "verifyTimeoutSec", "offBonusM", "timingOn", "pressMeters", "timingAuto", "timingTargetSec", "alertLock", "alertDelaySec", "retryMax", "schedules", "prewarm", "lockVerify")
 
     fun exportCode(): String {
         val sb = StringBuilder()
@@ -373,6 +373,21 @@ class Prefs(ctx: Context) {
     var retryMax: Int
         get() = sp.getInt("retryMax", 3)
         set(v) = sp.edit().putInt("retryMax", v).apply()
+    /** 시간 설정(쉬는 시간·동작 시간) 목록 — Schedule 참고 */
+    var schedules: String
+        get() = sp.getString("schedules", "") ?: ""
+        set(v) = sp.edit().putString("schedules", v).apply()
+    /** 외출(집·회사 와이파이 끊김) 때 기아 앱을 미리 켜두기 (기본 켬) */
+    var prewarm: Boolean
+        get() = sp.getBoolean("prewarm", true)
+        set(v) = sp.edit().putBoolean("prewarm", v).apply()
+    var lastPrewarmAt: Long
+        get() = sp.getLong("lastPrewarmAt", 0)
+        set(v) = sp.edit().putLong("lastPrewarmAt", v).apply()
+    /** 디지털키로 잠근 뒤 제어탭에서 실제로 잠겼는지 확인 (기본 켬) */
+    var lockVerify: Boolean
+        get() = sp.getBoolean("lockVerify", true)
+        set(v) = sp.edit().putBoolean("lockVerify", v).apply()
     var alertLockAt: Long
         get() = sp.getLong("alertLockAt", 0)
         set(v) = sp.edit().putLong("alertLockAt", v).apply()

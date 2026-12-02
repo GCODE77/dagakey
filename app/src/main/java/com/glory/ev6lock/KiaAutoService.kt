@@ -146,7 +146,7 @@ class KiaAutoService : AccessibilityService() {
         if (isControl()) ensureTicker()
     }
 
-    private fun done() { pendingAction = ""; dkOnly = false; approachMode = false; arrivalWait = false; arrivalWaitLogged = false; backCount = 0; relaunch = 0; ctrlRetry = 0; busyCount = 0; busyUntil = 0L; hintCount = 0; lastHint = ""; verifyStart = 0L; doorSeen = null; refreshedAt = 0L; verifyRefreshed = false; actionStart = 0L; ticking = false; waitingUnlock = false; pressed = false; launchedAt = 0L; homeTries = 0; remoteSent = false; backDone = false; deferred = false; diagDone = false; dkTaps = 0; dkTapAt = 0L }
+    private fun done() { pendingAction = ""; lockVerifying = false; lockPressTries = 0;dkOnly = false; approachMode = false; arrivalWait = false; arrivalWaitLogged = false; backCount = 0; relaunch = 0; ctrlRetry = 0; busyCount = 0; busyUntil = 0L; hintCount = 0; lastHint = ""; verifyStart = 0L; doorSeen = null; refreshedAt = 0L; verifyRefreshed = false; actionStart = 0L; ticking = false; waitingUnlock = false; pressed = false; launchedAt = 0L; homeTries = 0; remoteSent = false; backDone = false; deferred = false; diagDone = false; dkTaps = 0; dkTapAt = 0L }
 
     @Suppress("DEPRECATION")
     private fun wakeScreen() {
@@ -162,6 +162,7 @@ class KiaAutoService : AccessibilityService() {
     fun kick() {
         if (pendingAction.isBlank()) return
         actionStart = 0L; swipedBack = 0; pressed = false; homeTries = 0; remoteSent = false; dkTaps = 0; dkTapAt = 0L; relaunch = 0; verifyStart = 0L; doorSeen = null; refreshedAt = 0L; verifyRefreshed = false; backCount = 0
+        lockVerifying = false; lockPressTries = 0
         wakeScreen()
         val km = getSystemService(KeyguardManager::class.java)
         if (km.isKeyguardLocked) {
@@ -176,6 +177,34 @@ class KiaAutoService : AccessibilityService() {
             p.log("징검다리 화면 실패(${e.message}) → 기아 앱 직접 실행")
             if (!km.isKeyguardLocked) launchKia()
         }
+    }
+
+    /**
+     * 외출 때(집·회사 와이파이 끊김) 기아 앱을 미리 띄워 둠 — 화면이 꺼져 있을 때만(폰을 쓰는 중엔 안 건드림).
+     * 앱이 이미 메모리에 있으면 차에 도착해서 열 때 새로 뜨는 시간(실측 중간값 약 9초)이 1~2초로 줄어듦.
+     * 띄운 뒤 '홈' 탭으로 맞춰 두고, 10초 뒤 홈 화면(런처)으로 돌려놓음.
+     */
+    fun prewarm() {
+        if (pendingAction.isNotBlank()) return
+        val now = System.currentTimeMillis()
+        if (now - p.lastPrewarmAt < 10 * 60_000) return
+        val pm = getSystemService(PowerManager::class.java)
+        if (pm.isInteractive) { p.log("기아 앱 미리 켜두기 건너뜀 — 폰을 쓰는 중"); return }
+        val i = packageManager.getLaunchIntentForPackage(KIA) ?: return
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        try { startActivity(i) } catch (e: Exception) { p.log("기아 앱 미리 켜두기 실패: ${e.message}"); return }
+        p.lastPrewarmAt = now
+        p.log("기아 앱 미리 켜두기 (외출 감지 · 화면은 켜지 않음)")
+        h.postDelayed({ prewarmHome() }, 3_500)
+        h.postDelayed({
+            if (pendingAction.isBlank()) { prewarmHome(); performGlobalAction(GLOBAL_ACTION_HOME) }
+        }, 10_000)
+    }
+    private fun prewarmHome() {
+        if (pendingAction.isNotBlank()) return
+        val root = kiaRoot() ?: run { p.log("미리 켜두기: 기아 화면이 안 보임(화면 꺼짐)"); return }
+        if (findExact(root, setOf("잠금해제", "잠금", "디지털키", "디지털키연결됨", "디지털키연결하기"), visibleOnly = true) != null) { p.log("미리 켜두기: 이미 홈 화면"); return }
+        findExact(root, setOf("홈"), visibleOnly = true)?.let { clickOrTap(it); p.log("미리 켜두기: 홈 탭으로 맞춤") }
     }
 
     /** WakeActivity가 기아 앱을 띄운 직후 호출 */
@@ -199,6 +228,10 @@ class KiaAutoService : AccessibilityService() {
     private var hintCount = 0
     private var learnDumps = 0
     // ── 문 상태 읽기(제어탭) ──
+    private var lockVerifying = false         // 디지털키로 잠근 뒤 제어탭에서 실제로 잠겼는지 확인 중
+    private var lockPressTries = 0            // 디지털키 잠금 버튼을 누른 횟수 (안 잠기면 최대 3번까지)
+    private var lvStart = 0L
+    private var lvTabAt = 0L
     private var verifyStart = 0L              // 제어탭 버튼을 누른 시각 (상태가 바뀌는지 확인 중)
     private var doorSeen: DoorState? = null   // 마지막으로 본 문 상태
     private var doorSeenAt = 0L               // 그 상태를 처음 본 시각 (3초 이상 같아야 믿음)
@@ -517,6 +550,7 @@ class KiaAutoService : AccessibilityService() {
         if (actionStart == 0L) actionStart = System.currentTimeMillis()
         val elapsed = System.currentTimeMillis() - actionStart
         if (System.currentTimeMillis() < busyUntil) return   // 기아 '이전 요청 처리 중' 창을 닫은 뒤 잠시 기다리는 중
+        if (lockVerifying) { verifyLockStep(root); return }  // 디지털키로 잠근 뒤 실제로 잠겼는지 확인 중
         // ── 제어탭 버튼을 누른 뒤: 문 상태가 실제로 바뀌는지 확인 (최대 15초, 안 바뀌면 다시 누름 2번까지) ──
         if (verifyStart > 0L) {
             val st = readDoorTile(root)?.first
@@ -691,10 +725,62 @@ class KiaAutoService : AccessibilityService() {
         p.log("${actionName()} 버튼 누름 (${if (ok) "성공" else "실패"}) [$via]")
         if (ok) h.postDelayed({
             if (pendingAction == (if (wantLock) "lock" else "unlock")) {
+                // ★ 실측(12-02 19:35): 디지털키 잠금 버튼을 누르고 2초 뒤 '완료'로 끝냈는데 차는 실제로 안 잠겨 있었음
+                //   → 제어탭에서 문 상태를 읽어 확인, 안 잠겼으면 다시 잠금 (최대 3번)
+                if (wantLock && dkConnected && p.doorCheck && p.lockVerify && lockPressTries < 3) { startLockVerify(); return@postDelayed }
                 if (wantLock) { p.lastLockAt = System.currentTimeMillis(); stopLeaveWatch() }
                 p.log("${actionName()} 완료"); Notifier.info(applicationContext, "${actionName()} 했습니다 [$via]"); done()
             }
         }, 2500)
+    }
+
+    private fun startLockVerify() {
+        lockPressTries++
+        lockVerifying = true; lvStart = System.currentTimeMillis(); lvTabAt = 0L
+        refreshedAt = 0L; doorSeen = null; verifyStart = 0L
+        pressed = false
+        p.log("잠금 확인 시작 — 제어탭에서 실제로 잠겼는지 봄 ($lockPressTries/3)")
+        process()
+    }
+
+    /** 디지털키 잠금 뒤: 제어탭 '문' 타일을 아래로 당겨 새로고침한 뒤 읽음 → 잠김이면 완료, 열림이면 다시 잠금 */
+    private fun verifyLockStep(root: AccessibilityNodeInfo) {
+        val now = System.currentTimeMillis()
+        val door = readDoorTile(root)
+        if (door == null) {
+            // 제어탭이 아님 → '제어' 탭으로 이동
+            val tab = findExact(root, setOf("제어"), visibleOnly = true)
+            if (tab != null && now - lvTabAt > 2_000) { lvTabAt = now; clickOrTap(tab); p.log("잠금 확인: 제어탭으로 이동") }
+            if (now - lvStart > 20_000) {
+                p.log("잠금 확인: 문 상태를 읽지 못함 → 버튼은 눌렀으므로 완료로 처리")
+                lockVerifying = false
+                p.lastLockAt = now; stopLeaveWatch()
+                Notifier.info(applicationContext, "잠금 했습니다 [디지털키 · 상태 확인 못 함]"); done()
+            }
+            return
+        }
+        val st = door.first
+        if (refreshedAt == 0L) { refreshedAt = now; doorSeen = null; p.log("잠금 확인: 제어탭 새로고침"); pullToRefresh(); return }
+        if (st != doorSeen) { doorSeen = st; doorSeenAt = now; p.log("잠금 확인: 문 상태 ${if (st == DoorState.LOCKED) "잠김" else "열림"}") }
+        val trusted = now - doorSeenAt >= p.doorStableSec * 1000L && now - refreshedAt >= p.refreshWaitSec * 1000L
+        if (st == DoorState.LOCKED && trusted) {
+            lockVerifying = false
+            findExact(root, setOf("홈"), visibleOnly = true)?.let { clickOrTap(it) }   // 다음에 앱이 홈에서 열리도록
+            finishVerified(); return
+        }
+        if (st == DoorState.UNLOCKED && trusted) {
+            lockVerifying = false
+            if (lockPressTries >= 3) {
+                p.log("⚠ 잠금 확인: 3번 눌렀는데도 열려 있음 → 실패"); failFinal("lock"); return
+            }
+            p.log("잠금 확인: 아직 열려 있음 → 다시 잠금 시도")
+            actionStart = now; pressed = false; refreshedAt = 0L; doorSeen = null; swipedBack = 0
+            process(); return
+        }
+        if (now - lvStart > 30_000) {
+            p.log("잠금 확인: 시간 초과 → 눌렀으므로 완료로 처리")
+            lockVerifying = false; p.lastLockAt = now; stopLeaveWatch(); done()
+        }
     }
 
     /**

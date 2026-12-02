@@ -205,6 +205,8 @@ object PowerSaver {
                 q.bleActive = true; q.lastMoveAt = System.currentTimeMillis()   // 집을 나서는 중 → 바로 빠른 감시
                 q.log("집 와이파이 끊김(외출) → 차 감시 다시 시작")
                 if (q.approachUnlock && !q.inCar) BleNear.start(app, quiet = true)
+                // 차로 걸어가는 동안 기아 앱을 미리 띄워 둠 → 도착했을 때 앱이 새로 뜨는 시간(약 9초) 절약
+                if (q.prewarm && q.masterOn && q.approachUnlock && !q.inCar && !Schedule.blocked(q, Schedule.OPEN)) KiaAutoService.instance?.prewarm()
             }
         }, 15_000)
     }

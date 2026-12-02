@@ -788,6 +788,14 @@ class MainActivity : ComponentActivity() {
                 Stepper("'차 바로 옆'으로 보는 거리 (약)", p.arrivalMeters, "m", 1, 10, listOf(1, 2, 3, 4, 5, 8)) {
                     p.arrivalMeters = it; arrM = it; p.log("설정 저장: 차 바로 옆 거리 약 ${it}m")
                 }
+                var pw by remember { mutableStateOf(p.prewarm) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("외출하면 기아 앱 미리 켜두기", fontSize = 14.sp, color = Txt)
+                        Text("집·회사 와이파이가 끊기는 순간(차로 걸어가기 시작할 때) 폰 화면이 꺼져 있으면 기아 앱을 미리 띄워 둬요. 차에 도착했을 때 앱이 새로 뜨는 시간(약 9초)이 줄어요. 폰을 쓰는 중이면 하지 않아요", fontSize = 12.sp, color = Sub)
+                    }
+                    OnOffSwitch(pw, { pw = it; p.prewarm = it; p.log("기아 앱 미리 켜두기 ${if (it) "켬" else "끔"}") })
+                }
                 Stepper("열기 재시도 횟수 (앱 다시 띄우기·'연결하기' 누르기)", p.retryMax, "번", 0, 10, listOf(0, 1, 2, 3, 5, 6)) {
                     p.retryMax = it; p.log("설정 저장: 열기 재시도 ${it}번")
                 }
@@ -1084,6 +1092,92 @@ class MainActivity : ComponentActivity() {
                     fontSize = 12.sp, color = Sub)
             }
 
+            // ── 시간 설정: 쉬는 시간 / 이 시간에만 동작 (여러 개) ──
+            val schedCount = remember(settingsPage) { Schedule.parse(p.schedules).size }
+            Section("시간 설정", if (schedCount == 0) "등록 없음 — 항상 동작해요" else "${schedCount}개 등록 · 회사·점심시간 등 쉬는 시간 / 동작 시간", emoji = "🕒") {
+                var rules by remember { mutableStateOf(Schedule.parse(p.schedules)) }
+                var editing by remember { mutableStateOf<Int?>(null) }   // -1 = 새로 추가, 0.. = 수정
+                fun saveAll(l: List<Schedule.Rule>) { rules = l; p.schedules = Schedule.encode(l); p.log("시간 설정 저장: ${l.size}개") }
+                Text("자동 열기·잠금을 하지 않을 시간(쉬는 시간) 또는 이 시간에만 동작할 시간을 여러 개 등록할 수 있어요. " +
+                    "예) 평일 12:00~13:00 쉬기(점심 때 회사에서 오감지 방지), 평일 06:00~09:00에만 열기. " +
+                    "쉬는 시간이 항상 우선이고, '이 시간에만 동작'이 있으면 그 시간 밖에서는 동작하지 않아요. " +
+                    "수동으로 누르는 열기·잠금과 '문 안 잠김 알림' 잠금은 시간과 상관없이 동작해요.", fontSize = 12.sp, color = Sub)
+                if (rules.isEmpty()) Text("등록된 시간이 없어요 — 항상 동작", fontSize = 14.sp, color = Txt)
+                rules.forEachIndexed { i, r ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card1).clickable { editing = i }.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(if (r.avoid) "⛔ 쉬는 시간" else "✅ 이 시간에만 동작", fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                                color = if (r.avoid) Red else Green)
+                            Text("${if (r.start == r.end) "하루 종일" else "${Schedule.hhmm(r.start)} ~ ${Schedule.hhmm(r.end)}"} · ${Schedule.daysText(r.days)} · ${Schedule.targetText(r.targets)}",
+                                fontSize = 13.sp, color = Txt)
+                        }
+                        TextButton({ saveAll(rules.filterIndexed { j, _ -> j != i }) }) { Text("삭제", color = Red) }
+                    }
+                }
+                Button({ editing = -1 }, Modifier.fillMaxWidth()) { Text("+ 시간 추가") }
+                editing?.let { idx ->
+                    val init = if (idx >= 0 && idx < rules.size) rules[idx] else Schedule.Rule(true, 12 * 60, 13 * 60, 31, Schedule.OPEN or Schedule.LOCK)
+                    var avoid by remember(idx) { mutableStateOf(init.avoid) }
+                    var st by remember(idx) { mutableStateOf(init.start) }
+                    var en by remember(idx) { mutableStateOf(init.end) }
+                    var days by remember(idx) { mutableStateOf(init.days) }
+                    var tg by remember(idx) { mutableStateOf(init.targets) }
+                    val names = listOf("월", "화", "수", "목", "금", "토", "일")
+                    fun pickTime(cur: Int, set: (Int) -> Unit) {
+                        android.app.TimePickerDialog(this@MainActivity, { _, h, m -> set(h * 60 + m) }, cur / 60, cur % 60, true).show()
+                    }
+                    @Composable fun Chip(label: String, sel: Boolean, onClick: () -> Unit, mod: Modifier = Modifier) {
+                        Box(mod.height(40.dp).clip(RoundedCornerShape(10.dp)).background(if (sel) Blue else Card2).clickable { onClick() },
+                            contentAlignment = Alignment.Center) { Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (sel) Color.White else Txt) }
+                    }
+                    AlertDialog(
+                        onDismissRequest = { editing = null },
+                        containerColor = Card1,
+                        title = { Text(if (idx < 0) "시간 추가" else "시간 수정", fontSize = 17.sp, color = Txt) },
+                        text = {
+                            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text("종류", fontSize = 13.sp, color = Sub)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Chip("쉬는 시간", avoid, { avoid = true }, Modifier.weight(1f))
+                                    Chip("이 시간에만 동작", !avoid, { avoid = false }, Modifier.weight(1f))
+                                }
+                                Text("시간 (시작과 끝이 같으면 하루 종일, 시작이 끝보다 늦으면 자정을 넘겨요)", fontSize = 13.sp, color = Sub)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Chip(Schedule.hhmm(st), false, { pickTime(st) { st = it } }, Modifier.weight(1f))
+                                    Text("~", color = Txt)
+                                    Chip(Schedule.hhmm(en), false, { pickTime(en) { en = it } }, Modifier.weight(1f))
+                                }
+                                Text("요일", fontSize = 13.sp, color = Sub)
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    names.forEachIndexed { d, n ->
+                                        Chip(n, days and (1 shl d) != 0, { days = days xor (1 shl d) }, Modifier.weight(1f))
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Chip("평일", days == 31, { days = 31 }, Modifier.weight(1f))
+                                    Chip("주말", days == 96, { days = 96 }, Modifier.weight(1f))
+                                    Chip("매일", days == Schedule.ALL_DAYS, { days = Schedule.ALL_DAYS }, Modifier.weight(1f))
+                                }
+                                Text("적용할 기능", fontSize = 13.sp, color = Sub)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Chip("다가가면 열기", tg and Schedule.OPEN != 0, { tg = tg xor Schedule.OPEN }, Modifier.weight(1f))
+                                    Chip("자동 잠금", tg and Schedule.LOCK != 0, { tg = tg xor Schedule.LOCK }, Modifier.weight(1f))
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            Button({
+                                val r = Schedule.Rule(avoid, st, en, days, tg)
+                                saveAll(if (idx >= 0 && idx < rules.size) rules.mapIndexed { j, o -> if (j == idx) r else o } else rules + r)
+                                editing = null
+                            }, enabled = days and Schedule.ALL_DAYS != 0 && tg != 0) { Text("저장") }
+                        },
+                        dismissButton = { TextButton({ editing = null }) { Text("취소") } }
+                    )
+                }
+            }
+
             Section("문 상태 확인", if (p.doorCheck) "제어탭에서 잠김/열림을 읽어 판단해요" else "꺼짐 — 예전 방식(버튼만 누름)", emoji = "🔍") {
                 var dc by remember { mutableStateOf(p.doorCheck) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1092,6 +1186,14 @@ class MainActivity : ComponentActivity() {
                         Text("이미 잠겨 있으면 잠그지 않고, 잠근 뒤 실제로 잠겼는지 확인해요. 문제가 생기면 끄면 예전 방식으로 돌아가요", fontSize = 12.sp, color = Sub)
                     }
                     OnOffSwitch(dc, { dc = it; p.doorCheck = it; p.log("문 상태 확인 ${if (it) "켬" else "끔"}") })
+                }
+                var lv by remember { mutableStateOf(p.lockVerify) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("디지털키로 잠근 뒤 실제로 잠겼는지 확인", fontSize = 14.sp, color = Txt)
+                        Text("잠금 버튼을 누른 뒤 제어탭에서 문 상태를 읽고, 안 잠겼으면 최대 2번 다시 잠가요. 잠그는 데 몇 초 더 걸려요 (위 '문 상태 확인'이 켜져 있을 때만)", fontSize = 12.sp, color = Sub)
+                    }
+                    OnOffSwitch(lv, { lv = it; p.lockVerify = it; p.log("잠금 후 상태 확인 ${if (it) "켬" else "끔"}") })
                 }
                 Text("기아 앱 제어탭은 화면을 아래로 당겨야 최신 상태로 새로고침돼요. 앱이 먼저 당긴 뒤 아래 시간만큼 기다려서 확인해요.", fontSize = 12.sp, color = Sub)
                 Stepper("같은 상태가 이 시간 이상 보여야 믿음", p.doorStableSec, "초", 1, 15, listOf(1, 2, 3, 5, 8, 10)) {

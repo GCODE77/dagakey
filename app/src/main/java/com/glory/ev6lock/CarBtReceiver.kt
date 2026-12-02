@@ -71,12 +71,18 @@ class CarBtReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             p.stepsAtPark = Steps.current(ctx) ?: -1f
-            if (p.autoLock) {
+            if (p.autoLock && lockOk(p)) {
                 android.os.Handler(android.os.Looper.getMainLooper()).post { KiaAutoService.instance?.startLeaveWatch() }
                 Jobs.scheduleLock(ctx, p.lockDelayMin)
             }
             pending.finish()
         }
+    }
+
+    /** 시간 설정상 지금 자동 잠금을 해도 되는지 */
+    private fun lockOk(p: Prefs): Boolean {
+        if (Schedule.blocked(p, Schedule.LOCK)) { p.log("시간 설정(쉬는 시간·동작 시간 밖)이라 자동 잠금 안 함"); return false }
+        return true
     }
 
     /** 차량 오디오: 연결=탑승, 해제=하차 */
@@ -99,7 +105,7 @@ class CarBtReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
             p.stepsAtPark = Steps.current(ctx) ?: -1f
-            if (p.autoLock) {
+            if (p.autoLock && lockOk(p)) {
                 // 걸어서 멀어지는 순간 바로 잠금 (실시간 감시) + 만약을 위한 예비 예약
                 android.os.Handler(android.os.Looper.getMainLooper()).post { KiaAutoService.instance?.startLeaveWatch() }
                 Jobs.scheduleLock(ctx, p.lockDelayMin)

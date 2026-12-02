@@ -35,6 +35,7 @@ object BleNear {
     @Volatile var lastHeardAt = 0L
     /** 멀어진 뒤 가장 약했던 신호(중간값). 0=모름. 이보다 충분히 강해져야 '다가옴' */
     @Volatile var farMin = 0
+    @Volatile var lastSchedLogAt = 0L
     @Volatile var lastTraceAt = 0L
     @Volatile var traceCount = 0
     @Volatile var strictUntil = 0L   // 오감지 직후엔 이 시각까지 '다가옴' 기준을 더 엄격하게
@@ -263,6 +264,11 @@ class BleNearReceiver : BroadcastReceiver() {
         BleNear.remember(p, best)                 // 신호 기록 (거리 표시·잠금 거리 확인·평활화)
         if (!p.masterOn) { BleNear.stop(ctx); return }
         if (!p.approachUnlock) return             // '다가가면 열기' 꺼짐 (이 검색은 잠금 거리 확인용으로만 씀)
+        // 시간 설정: 쉬는 시간이거나 동작 시간 밖이면 다가가도 열지 않음
+        if (Schedule.blocked(p, Schedule.OPEN)) {
+            if (now - BleNear.lastSchedLogAt > 10 * 60_000) { BleNear.lastSchedLogAt = now; p.log("시간 설정(쉬는 시간·동작 시간 밖)이라 다가가도 열지 않음") }
+            return
+        }
 
         // ★ 실측: 같은 초에 -93 → -72로 튐 → 1회 값이 아니라 최근 8초 값들의 '중간값'으로 판단
         val sm = BleNear.smooth(8_000) ?: best
