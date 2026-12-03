@@ -301,7 +301,8 @@ class BleNearReceiver : BroadcastReceiver() {
         if (sm < th) return   // 아직 멀다
         // ★ 최소 2번 인식: 설정 거리 안 신호가 최근 8초에 2번 이상 잡혀야 '다가옴'
         //   (화면 꺼짐 중엔 신호가 드문드문 와서 12초로 넓히고, 기준보다 6dB 이상 세면 1번만 잡혀도 인정)
-        if (BleNear.countAtLeast(th, 12_000) < 2 && sm < th + 6) return
+        // ★ 더 빨리: 기준보다 3dB만 세도 1번 인식으로 바로 통과 (기존 6dB) — 앱 띄우기를 1~3초 앞당김
+        if (BleNear.countAtLeast(th, 12_000) < 2 && sm < th + 3) return
         // ★ '다가오는 중'이어야 함: 멀어진 뒤 가장 약했던 때보다 5dB 이상 강해져야 (멀어지는 중·제자리 흔들림은 무시)
         val rise = if (BleNear.farMin == 0) 99 else sm - BleNear.farMin
         if (rise < 5) { skip(p, now, sm, "멀어진 뒤 최저보다 ${rise}dB만 강해짐 (다가오는 중 아님)"); return }

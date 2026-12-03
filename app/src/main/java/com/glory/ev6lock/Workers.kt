@@ -52,6 +52,14 @@ class LockWorker(ctx: Context, ps: WorkerParameters) : CoroutineWorker(ctx, ps) 
             if (!far && elapsedMin2 < 40) {
                 p.log("아직 차 가까이 ($why) → 예비 잠금 2분 뒤 재확인"); Jobs.scheduleLock(ctx, 2); return Result.success()
             }
+            // ★ 실측(12-03 16:41): 트렁크 쪽 신호(-61, 약 7m로 환산)만으로 예비 잠금이 실행됨 → 차 신호가 아직 들리는 거리면 '지금 걷는 중'일 때만 잠금
+            //   (신호가 아예 안 들릴 만큼 멀면 걸음과 상관없이 통과)
+            if (BleNear.smooth(6_000) != null && elapsedMin2 < 40) {
+                val recent = PowerSaver.stepsInLast(30_000)
+                if (recent in 0 until minOf(p.walkSteps, p.stepThreshold)) {
+                    p.log("차 신호가 들리는데 걷는 중이 아님 (최근 30초 ${recent}걸음) → 예비 잠금 1분 뒤 재확인"); Jobs.scheduleLock(ctx, 1); return Result.success()
+                }
+            }
             KiaAutoService.dkOnly = !p.leaveRemote
         }
 

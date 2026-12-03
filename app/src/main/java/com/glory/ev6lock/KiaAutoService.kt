@@ -44,6 +44,8 @@ class KiaAutoService : AccessibilityService() {
 
         /** 백그라운드 경로(자동 잠금/열기): 서비스가 화면을 켜고 기아 앱을 띄움 */
         fun request(action: String, pin: String) {
+            // ★ 실측(12-03 16:42): 잠금 확인 중에 멀어짐 감시가 잠금을 또 요청해 화면·잠금이 겹침 → 이미 잠금 진행 중이면 무시
+            if (action == "lock" && pendingAction == "lock" && instance != null) { Prefs(instance!!.applicationContext).log("잠금이 이미 진행 중 — 같은 요청은 무시"); return }
             this.pin = pin
             if (action == "unlock") instance?.stopLeaveWatch()
             instance?.ctrlRetry = 0
@@ -142,7 +144,7 @@ class KiaAutoService : AccessibilityService() {
     fun resetTries() {
         learnStart = 0L; lastSig = ""; actionStart = 0L; swipedBack = 0; pressed = false; remoteSent = false
         backDone = false; homeTries = 0; launchedAt = System.currentTimeMillis(); dkTaps = 0; dkTapAt = 0L
-        h.postDelayed({ process() }, 2500)
+        h.postDelayed({ process() }, 1200)
         if (isControl()) ensureTicker()
     }
 
@@ -211,7 +213,7 @@ class KiaAutoService : AccessibilityService() {
     fun onKiaLaunched() {
         waitingUnlock = false
         actionStart = 0L; launchedAt = System.currentTimeMillis()
-        h.postDelayed({ process() }, 2000)
+        h.postDelayed({ process() }, 1000)   // 앱이 뜨는 도중에도 화면 이벤트(700ms)가 오면 바로 처리 → 첫 확인을 앞당김
         ensureTicker()
     }
     private var launchedAt = 0L
@@ -315,7 +317,7 @@ class KiaAutoService : AccessibilityService() {
         if (pendingAction.isBlank()) return
         if (event?.packageName != KIA) return
         h.removeCallbacks(processRunnable)
-        h.postDelayed(processRunnable, 700)
+        h.postDelayed(processRunnable, 400)
     }
 
     /** 기아 '차량상태알림: 시동은 꺼져있으나 문이 잠기지 않았습니다' 알림 → 잠금 시도 */
@@ -762,22 +764,33 @@ class KiaAutoService : AccessibilityService() {
         val st = door.first
         if (refreshedAt == 0L) { refreshedAt = now; doorSeen = null; p.log("잠금 확인: 제어탭 새로고침"); pullToRefresh(); return }
         if (st != doorSeen) { doorSeen = st; doorSeenAt = now; p.log("잠금 확인: 문 상태 ${if (st == DoorState.LOCKED) "잠김" else "열림"}") }
-        val trusted = now - doorSeenAt >= p.doorStableSec * 1000L && now - refreshedAt >= p.refreshWaitSec * 1000L
-        if (st == DoorState.LOCKED && trusted) {
+        val refreshAged = now - refreshedAt >= 1_500L
+        // ★ 누르기 전엔 '열림'이었으므로, 새로고침 뒤 '잠김'이 한 번이라도 보이면 잠긴 것 (걸음 중 화면이 깜빡여도 바로 인정)
+        if (st == DoorState.LOCKED && refreshAged) {
             lockVerifying = false
             findExact(root, setOf("홈"), visibleOnly = true)?.let { clickOrTap(it) }   // 다음에 앱이 홈에서 열리도록
             finishVerified(); return
         }
-        if (st == DoorState.UNLOCKED && trusted) {
-            lockVerifying = false
-            if (lockPressTries >= 3) {
-                p.log("⚠ 잠금 확인: 3번 눌렀는데도 열려 있음 → 실패"); failFinal("lock"); return
+        // ★ 실측(12-03 16:42): 디지털키 명령도 기아 서버에 '요청'으로 잡혀 10~20초간 '이전 요청 처리 중'이고 제어탭 상태도 늦게 바뀜
+        //   → 누른 뒤 20초 안에는 '열림'이어도 다시 누르지 않고 기다리며 7초마다 새로고침 (연달아 눌러 3번 잠그던 문제)
+        if (st == DoorState.UNLOCKED) {
+            if (now - lvStart < 20_000L) {
+                if (now - refreshedAt > 7_000L) { refreshedAt = now; doorSeen = null; p.log("잠금 확인: 아직 열림 표시 — 서버 반영을 기다리며 새로고침"); pullToRefresh() }
+                return
             }
-            p.log("잠금 확인: 아직 열려 있음 → 다시 잠금 시도")
-            actionStart = now; pressed = false; refreshedAt = 0L; doorSeen = null; swipedBack = 0
-            process(); return
+            if (now - doorSeenAt >= p.doorStableSec * 1000L && refreshAged) {
+                lockVerifying = false
+                if (lockPressTries >= 3) {
+                    p.log("⚠ 잠금 확인: 3번 눌렀는데도 열려 있음 → 실패"); failFinal("lock"); return
+                }
+                p.log("잠금 확인: 20초 넘게 열려 있음 → 다시 잠금 시도")
+                actionStart = now; pressed = false; refreshedAt = 0L; doorSeen = null; swipedBack = 0
+                process(); return
+            }
+            if (now - refreshedAt > 7_000L) { refreshedAt = now; pullToRefresh() }
+            return
         }
-        if (now - lvStart > 30_000) {
+        if (now - lvStart > 45_000) {
             p.log("잠금 확인: 시간 초과 → 눌렀으므로 완료로 처리")
             lockVerifying = false; p.lastLockAt = now; stopLeaveWatch(); done()
         }
