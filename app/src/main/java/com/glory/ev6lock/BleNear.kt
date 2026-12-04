@@ -298,13 +298,15 @@ class BleNearReceiver : BroadcastReceiver() {
             BleNear.lastTraceAt = now; BleNear.traceCount++
             p.log("신호 추적: 지금 ${BleNear.dist(p, best)} · 중간값 ${BleNear.dist(p, sm)} (깨우기 기준 ${if (screenOff) "꺼짐" else "켜짐"} ${BleNear.dist(p, th)})")
         }
-        if (sm < th) return   // 아직 멀다
+        // ★ 실측(12-04 06:23): 순간 신호 -69가 들어왔는데 8초 중간값이 기준(-81)을 넘길 때까지 3초 더 기다림 → 순간값이 기준보다 8dB 이상 세면 중간값을 기다리지 않음
+        if (sm < th && best < th + 8) return   // 아직 멀다
+        val smEff = if (sm < th) best else sm   // 순간값으로 통과한 경우엔 순간값을 기준으로 이후 판단
         // ★ 최소 2번 인식: 설정 거리 안 신호가 최근 8초에 2번 이상 잡혀야 '다가옴'
         //   (화면 꺼짐 중엔 신호가 드문드문 와서 12초로 넓히고, 기준보다 6dB 이상 세면 1번만 잡혀도 인정)
         // ★ 더 빨리: 기준보다 3dB만 세도 1번 인식으로 바로 통과 (기존 6dB) — 앱 띄우기를 1~3초 앞당김
-        if (BleNear.countAtLeast(th, 12_000) < 2 && sm < th + 3) return
+        if (BleNear.countAtLeast(th, 12_000) < 2 && smEff < th + 3) return
         // ★ '다가오는 중'이어야 함: 멀어진 뒤 가장 약했던 때보다 5dB 이상 강해져야 (멀어지는 중·제자리 흔들림은 무시)
-        val rise = if (BleNear.farMin == 0) 99 else sm - BleNear.farMin
+        val rise = if (BleNear.farMin == 0) 99 else smEff - BleNear.farMin
         if (rise < 5) { skip(p, now, sm, "멀어진 뒤 최저보다 ${rise}dB만 강해짐 (다가오는 중 아님)"); return }
         // ★ 실측: 주행 중 차 신호가 세게 잡혀 '다가옴'으로 열기 실행 → 차 안이면 무시
         if (p.inCar) return
@@ -320,7 +322,9 @@ class BleNearReceiver : BroadcastReceiver() {
         // ② 도착 단계: 멀리서 먼저 연 뒤 30초 지나면 차가 스스로 다시 잠김
         //   → 차 바로 옆(약 2m)에 도착하면 한 번 더 열기 (첫 감지 후 10분 안, 1회)
         //   ★ 이때까지 디지털키로 못 열었다면(연결 안 됨 등) 원격으로도 열기
-        if (sinceUnlock in 25_000..10 * 60_000) {
+        // 열기가 아직 디지털키 연결만 기다리는 중이면 25초를 안 기다리고 도착 판단 (빨리 도착했는데 연결 안 된 경우 원격으로 바로 열기 위해)
+        val arrivalFrom = if (KiaAutoService.pendingAction == "unlock" && KiaAutoService.dkOnly) 6_000L else 25_000L
+        if (sinceUnlock in arrivalFrom..10 * 60_000) {
             val arr = BleNear.rssiAt(p.arrivalMeters.toDouble(), p.bleRef1m)
             if (p.arrivedDone && sm >= arr) skip(p, now, sm, "도착 단계는 이미 처리함 (연 뒤 10분 안)")
             // ★ 도착 판단 지연 줄이기: 중간값·2번 인식을 기다리지 않고, 기준보다 6dB 이상 센 신호가 1번만 와도 바로 도착으로 처리
@@ -329,13 +333,15 @@ class BleNearReceiver : BroadcastReceiver() {
                 val dkDone = p.lastDkUnlockAt >= p.lastUnlockAt   // 이번 접근에서 디지털키로 이미 열었는지
                 val remote = !dkDone && p.arrivalRemote
                 // ⏱ 이번 접근의 타이밍 측정: 디지털키로 이미 열었다면 도착 몇 초 전에 열렸는지, 아직이면 기다리는 중(열릴 때 기록)
-                if (p.tuneArmed) { if (dkDone) BleNear.tuneTiming(p, (now - p.lastDkUnlockAt - 2500) / 1000.0) else p.lateArrivalAt = now }
+                if (p.tuneArmed) { if (dkDone) BleNear.tuneTiming(p, (now - p.lastDkUnlockAt - 6000) / 1000.0) else p.lateArrivalAt = now }
                 KiaAutoService.approachMode = false   // 도착했으니 기다리지 않고 바로 누름
                 p.log("차 바로 옆 도착 (${BleNear.dist(p, sm)}, 기준 ${p.arrivalMeters}m) → " +
                     if (dkDone) "30초 자동잠금 대비 디지털키로 다시 열기"
                     else if (remote) "디지털키로 아직 못 열어서 원격으로도 열기" else "다시 열기")
                 BleNear.stop(ctx)
                 if (KiaAutoService.pendingAction != "unlock") { KiaAutoService.dkOnly = !remote; Jobs.unlockNow(ctx) }
+                // ★ 도착했는데 앞선 '열기'가 아직 디지털키 연결만 기다리는 중 → 원격 허용으로 바꿔 바로 원격 열기를 보냄 (예전엔 그냥 무시되어 옆에서 기다림)
+                else if (remote && KiaAutoService.dkOnly) { KiaAutoService.dkOnly = false; p.log("도착했는데 디지털키가 아직 안 붙음 → 대기 중인 열기를 원격으로도 보냄"); KiaAutoService.instance?.nudge() }
             }
             return
         }

@@ -141,6 +141,9 @@ class KiaAutoService : AccessibilityService() {
 
     override fun onInterrupt() {}
 
+    /** 상태가 바뀐 걸 알리고 바로 다시 판단 */
+    fun nudge() { h.removeCallbacks(processRunnable); h.postDelayed(processRunnable, 100) }
+
     fun resetTries() {
         learnStart = 0L; lastSig = ""; actionStart = 0L; swipedBack = 0; pressed = false; remoteSent = false
         backDone = false; homeTries = 0; launchedAt = System.currentTimeMillis(); dkTaps = 0; dkTapAt = 0L
