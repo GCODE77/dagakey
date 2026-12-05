@@ -233,7 +233,12 @@ class MainActivity : ComponentActivity() {
                 Spacer(Modifier.width(8.dp))
                 Text("EV6", fontSize = 14.sp, color = Blue, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
-                IconPill("⚙") { settingsPage = null; showSettings = true }
+                Row(Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(Card1)
+                    .clickable { settingsPage = null; showSettings = true }.padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("⚙", fontSize = 16.sp, color = Txt); Spacer(Modifier.width(6.dp))
+                    Text("설정", fontSize = 14.sp, color = Txt, fontWeight = FontWeight.SemiBold)
+                }
             }
 
             // ── 새 버전 배너 ──
@@ -303,7 +308,7 @@ class MainActivity : ComponentActivity() {
                         applyAuto(); tick++
                     }
                     AutoRow(R.drawable.ic_btn_unlock, Blue.copy(alpha = 0.25f), "다가가면 열기",
-                        if (approachOn) "약 ${uM}m${if (p.offBonusM > 0) "(화면 꺼지면 ${uM + p.offBonusM}m)" else ""}에서 깨우고${if (p.timingOn) " → ${p.pressMeters}m 안에서" else ""} 자동으로 열어요" else "다가가도 자동으로 열지 않아요",
+                        if (approachOn) "약 ${uM}m에서 준비하고${if (p.timingOn) " → 약 ${p.pressMeters}m에서" else ""} 자동으로 열어요" else "다가가도 자동으로 열지 않아요",
                         approachOn, master) {
                         approachOn = it; p.approachUnlock = it
                         p.log("다가가면 열기 ${if (it) "켬" else "끔"}"); applyAuto()
@@ -691,6 +696,70 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // ── 설정 화면 공통 부품 ──
+    /** 설정 목록의 묶음 제목 (목록 화면에서만 보임) */
+    @Composable
+    private fun GroupHeader(t: String) {
+        if (settingsPage != null) return
+        Text(t, fontSize = 13.sp, color = Blue, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp, top = 12.dp, bottom = 2.dp))
+    }
+
+    @Composable
+    private fun Hint(t: String) { Text(t, fontSize = 12.sp, lineHeight = 17.sp, color = Sub) }
+
+    /** 켜기/끄기 한 줄: 제목 + 설명 …… 스위치 (줄 전체를 눌러도 바뀜) */
+    @Composable
+    private fun ToggleRow(title: String, sub: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onChange(!checked) }.padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(title, fontSize = 15.sp, color = Txt, fontWeight = FontWeight.SemiBold)
+                if (sub.isNotEmpty()) Text(sub, fontSize = 12.sp, lineHeight = 17.sp, color = Sub)
+            }
+            OnOffSwitch(checked, onChange)
+        }
+    }
+
+    /** 안쪽 묶음 카드 (제목은 작게 파란색) */
+    @Composable
+    private fun SubCard(title: String = "", content: @Composable ColumnScope.() -> Unit) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card1).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (title.isNotEmpty()) Text(title, fontSize = 13.sp, color = Blue, fontWeight = FontWeight.Bold)
+            content()
+        }
+    }
+
+    /** 자주 안 바꾸는 값은 접어 둠 → 누르면 펼침 */
+    @Composable
+    private fun MoreSettings(label: String = "세부 설정", content: @Composable ColumnScope.() -> Unit) {
+        var open by remember { mutableStateOf(false) }
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card1).clickable { open = !open }
+            .padding(horizontal = 14.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("⚙ $label", fontSize = 14.sp, color = Txt, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text(if (open) "접기 ▴" else "펼치기 ▾", fontSize = 13.sp, color = Blue, fontWeight = FontWeight.SemiBold)
+        }
+        if (open) Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
+    }
+
+    /** 거리 단계 그림: 차에서부터 각 거리를 막대로 (가까운 순) */
+    @Composable
+    private fun DistanceMap(items: List<Triple<String, Int, Color>>) {
+        val maxM = (items.maxOfOrNull { it.second } ?: 1).coerceAtLeast(1)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("🚗 차에서부터 거리 (가까운 순)", fontSize = 12.sp, color = Sub)
+            items.sortedBy { it.second }.forEach { (label, m, c) ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${m}m", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c, modifier = Modifier.width(46.dp))
+                    Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(5.dp)).background(Card2)) {
+                        Box(Modifier.fillMaxWidth((m.toFloat() / maxM).coerceIn(0.03f, 1f)).fillMaxHeight().clip(RoundedCornerShape(5.dp)).background(c))
+                    }
+                    Text(label, fontSize = 12.sp, color = Txt, modifier = Modifier.padding(start = 10.dp).width(116.dp))
+                }
+            }
+        }
+    }
+
     @Composable
     private fun Advanced(p: Prefs) {
         val sc = rememberCoroutineScope()
@@ -700,10 +769,15 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(2000); live++ } }
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            GroupHeader("자동 동작")
             // ── 1. 다가가면 열기 ──
             var metersNow by remember { mutableStateOf(p.unlockMeters) }
+            var pressNow by remember { mutableStateOf(p.pressMeters) }
+            var remoteNow by remember { mutableStateOf(p.remoteMeters) }
+            var arrM by remember { mutableStateOf(p.arrivalMeters) }
+            var arrRemote by remember { mutableStateOf(p.arrivalRemote) }
             var stepsNow by remember { mutableStateOf(p.stepThreshold) }
-            Section("다가가면 열기", "약 ${metersNow}m에서 깨우고 → 약 ${p.pressMeters}m 안에서 열기", open0 = true,
+            Section("다가가면 열기", "준비 ${metersNow}m → 열기 ${pressNow}m" + (if (arrRemote) " · 원격 ${remoteNow}m" else ""), open0 = true,
                 icon = R.drawable.ic_btn_unlock, iconBg = Blue.copy(alpha = 0.22f)) {
                 val (nowTxt, nowColor) = remember(live) {
                     val age = (System.currentTimeMillis() - p.lastRssiAt) / 1000
@@ -714,386 +788,124 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 Text(nowTxt, fontSize = 14.sp, color = nowColor, fontWeight = FontWeight.SemiBold)
-                Text("차에 다가가면 2단계로 움직여요\n① 깨우기: 멀리서 화면을 켜고 기아 앱을 띄워 디지털키 연결을 준비 (아직 안 열림)\n② 열기: 가까이 오면 실제로 문을 엽니다", fontSize = 12.sp, color = Txt)
-                Stepper("① 깨우기 거리 — 이 안으로 걸어오면 준비 시작 (약)", p.unlockMeters, "m", 2, 80, listOf(10, 20, 30, 40, 50, 60, 70, 80)) {
-                    p.unlockMeters = it; metersNow = it; p.log("열기 거리 저장: 약 ${it}m (세기 ${p.bleRssi} 이상)")
+                SubCard {
+                    DistanceMap(listOfNotNull(
+                        Triple("준비 시작", metersNow, Blue),
+                        Triple("문 열기 (디지털키)", pressNow, Green),
+                        if (arrRemote) Triple("원격 열기 (늦을 때)", remoteNow, Color(0xFFFFB547)) else null,
+                    ))
+                    Hint("① 준비 시작 거리에서 기아 앱을 켜고 디지털키 연결을 시작해요 (아직 안 열어요)\n" +
+                        "② 문 열기 거리에 오면 디지털키로 열어요\n" +
+                        "③ 그때까지 디지털키가 안 붙으면 원격 열기 거리에서 원격으로 열어요\n" +
+                        "※ 거리는 신호 세기로 잰 '대략'이에요. 차 뒤쪽은 실제보다 멀게 나와요.")
                 }
-                Text("이 거리에서 화면을 켜고 기아 앱을 미리 띄워요. 여기서는 열지 않아요. " +
-                    "너무 멀게(60m↑) 하면 신호가 약해 놓치거나 건물 너머 차를 잘못 감지할 수 있어요. 추천 30~45m.", fontSize = 12.sp, color = Sub)
-                Stepper("① 화면 꺼짐일 땐 깨우기 거리에 더하기", p.offBonusM, "m", 0, 40, listOf(0, 5, 10, 15, 20, 30)) {
-                    p.offBonusM = it; p.log("설정 저장: 화면 꺼짐 추가 거리 ${it}m")
-                }
-                Text("화면이 꺼져 있으면 안드로이드가 블루투스 검색을 느리게 해서 신호를 늦게 받아요. 그래서 화면이 꺼진 동안만 깨우기 거리를 이만큼 늘려요. " +
-                    "(지금: 화면 켜짐 ${p.unlockMeters}m / 꺼짐 ${p.unlockMeters + p.offBonusM}m)", fontSize = 12.sp, color = Sub)
-
-                // ── ⏱ 도착 타이밍 ──
-                var tOn by remember { mutableStateOf(p.timingOn) }
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card1).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text("② ⏱ 도착 직전에 열기", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Txt)
-                            Text("켜면: 디지털키가 붙어도(보통 10~30m) 바로 열지 않고 아래 '열기 거리'에 올 때까지 기다렸다 열어요. 도착해서 기다리지 않고 차도 오래 열려 있지 않아요.\n끄면: 디지털키가 붙는 즉시 열어요. (멀리서 원격 열기를 끈 상태에서 동작)",
-                                fontSize = 12.sp, color = Sub)
-                        }
-                        OnOffSwitch(tOn, { tOn = it; p.timingOn = it; p.log("도착 타이밍 열기 ${if (it) "켬" else "끔"}") })
+                SubCard("기본") {
+                    Stepper("① 준비 시작 거리", p.unlockMeters, "m", 2, 80, listOf(20, 30, 40, 50, 60, 70)) {
+                        p.unlockMeters = it; metersNow = it; p.log("설정 저장: 준비 시작 거리 약 ${it}m")
                     }
-                    Stepper("② 열기 거리 — 이 안에 오면 실제로 열기 (약)", p.pressMeters, "m", 5, 40, listOf(8, 10, 12, 15, 20, 25, 30)) {
-                        p.pressMeters = it; p.log("설정 저장: 열기 누르는 거리 약 ${it}m")
+                    Stepper("② 문 여는 거리", p.pressMeters, "m", 5, 40, listOf(10, 15, 20, 25, 30, 35)) {
+                        p.pressMeters = it; pressNow = it; p.log("설정 저장: 문 여는 거리 약 ${it}m")
+                    }
+                    ToggleRow("③ 늦으면 원격으로 열기", "켬(권장): 디지털키가 안 붙어도 옆에서 기다리지 않게 해요", arrRemote) {
+                        arrRemote = it; p.arrivalRemote = it; p.log("디지털키 늦을 때 원격 열기 ${if (it) "켬" else "끔"}")
+                    }
+                    if (arrRemote) Stepper("③ 원격 열기 거리", p.remoteMeters, "m", 3, 40, listOf(10, 15, 20, 25, 30)) {
+                        p.remoteMeters = it; remoteNow = it; p.log("설정 저장: 원격 열기 거리 약 ${it}m")
+                    }
+                }
+                MoreSettings {
+                    Stepper("화면 꺼짐일 땐 준비 거리에 더하기", p.offBonusM, "m", 0, 40, listOf(0, 5, 10, 15, 20, 30)) {
+                        p.offBonusM = it; p.log("설정 저장: 화면 꺼짐 추가 거리 ${it}m")
+                    }
+                    Hint("화면이 꺼져 있으면 블루투스 검색이 느려져 신호를 늦게 받아요. 그동안만 준비 거리를 늘려요.")
+                    var tOn by remember { mutableStateOf(p.timingOn) }
+                    ToggleRow("② 문 여는 거리까지 기다렸다 열기", "켬: 디지털키가 멀리서 붙어도 문 여는 거리에서 열어요\n끔: 디지털키가 붙자마자 열어요", tOn) {
+                        tOn = it; p.timingOn = it; p.log("도착 타이밍 열기 ${if (it) "켬" else "끔"}")
                     }
                     var tAuto by remember { mutableStateOf(p.timingAuto) }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text("자동으로 맞추기", fontSize = 14.sp, color = Txt)
-                            val last = p.lastMarginSec
-                            Text("도착할 때마다 몇 초 전에 열렸는지 재서 위 거리를 스스로 조절해요" +
-                                (if (last.isNotBlank()) "\n최근: " + (last.toIntOrNull()?.let { if (it >= 0) "도착 ${it}초 전에 열림" else "도착 ${-it}초 뒤에 열림(기다림)" } ?: last) else ""),
-                                fontSize = 12.sp, color = Sub)
-                        }
-                        OnOffSwitch(tAuto, { tAuto = it; p.timingAuto = it; p.log("타이밍 자동 맞추기 ${if (it) "켬" else "끔"}") })
-                    }
-                    Stepper("도착 몇 초 전에 열리게 (목표)", p.timingTargetSec, "초", 1, 20, listOf(2, 3, 4, 6, 8, 10)) {
+                    val last = p.lastMarginSec
+                    ToggleRow("문 여는 거리 자동으로 맞추기",
+                        "도착할 때마다 몇 초 전에 열렸는지 재서 ② 거리를 조절해요" +
+                            (if (last.isNotBlank()) "\n최근: " + (last.toIntOrNull()?.let { if (it >= 0) "도착 ${it}초 전에 열림" else "도착 ${-it}초 뒤에 열림(기다림)" } ?: last) else ""),
+                        tAuto) { tAuto = it; p.timingAuto = it; p.log("타이밍 자동 맞추기 ${if (it) "켬" else "끔"}") }
+                    Stepper("도착 몇 초 전에 열리게 (목표)", p.timingTargetSec, "초", 1, 30, listOf(5, 8, 10, 15, 18, 20)) {
                         p.timingTargetSec = it; p.log("설정 저장: 도착 ${it}초 전에 열기")
                     }
-                }
-                val n = p.calSamples.split(",").count { it.isNotBlank() }
-                Text("거리 자동 보정: 기록 ${n}개 · 차 옆(1m) 세기 ${p.bleRef1m}\n" +
-                    "차에 타거나 차 옆에서 열기/잠금을 누를 때마다 그때 신호로 스스로 맞춰요. 쓸수록 정확해져요.",
-                    fontSize = 12.sp, color = Sub)
-                // 주머니 속(화면 꺼짐·잠김)에서도 열리게
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card1).padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("📱 주머니 속에서도 열리게", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Txt)
-                    Text("화면이 꺼져 있어도 다가키가 화면을 켜요. 하지만 지문·PIN 잠금은 어떤 앱도 대신 풀 수 없어서, " +
-                        "폰이 잠겨 있으면 기아 앱을 못 띄워요.\n→ 잠금 해제 유지 → '몸에 지니고 있을 때'를 켜면, 폰을 한 번 풀고 주머니에 넣은 뒤로는 " +
-                        "몸에 지니는 동안 잠기지 않아 주머니 속에서도 열려요. (내려놓으면 다시 잠김)", fontSize = 12.sp, color = Sub)
-                    OutlinedButton({ openLockScreenSettings() }, Modifier.fillMaxWidth()) { Text("잠금 해제 유지 설정 열기") }
-                }
-                var remoteOn by remember { mutableStateOf(p.approachRemote) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("멀리서 감지됐을 때 원격으로도 열기", fontSize = 14.sp, color = Txt)
-                        Text("끔(권장): 처음 감지(약 ${metersNow}m)에서는 디지털키로만 열어요 — 멀리서 열리는 일 없음", fontSize = 12.sp, color = Sub)
+                    Stepper("도착으로 보는 거리 — 도착하면 한 번 더 열기", p.arrivalMeters, "m", 1, 20, listOf(2, 3, 5, 8, 10, 15)) {
+                        p.arrivalMeters = it; arrM = it; p.log("설정 저장: 도착 거리 약 ${it}m")
                     }
-                    OnOffSwitch(remoteOn, { remoteOn = it; p.approachRemote = it; p.log("멀리서 원격 열기 ${if (it) "허용" else "끔"}") })
-                }
-                var arrRemote by remember { mutableStateOf(p.arrivalRemote) }
-                var arrM by remember { mutableStateOf(p.arrivalMeters) }   // '차 바로 옆' 거리 — 아래 숫자 설정을 바꾸면 이 제목도 같이 바뀜
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("차 바로 옆(약 ${arrM}m)에서 안 열렸으면 원격으로도", fontSize = 14.sp, color = Txt)
-                        Text("켬(권장): 다가오다가 차 바로 옆에 왔는데 디지털키로 아직 못 열었으면, 그때 원격으로도 한 번 열어요", fontSize = 12.sp, color = Sub)
+                    Hint("차는 열린 뒤 30초 안에 문을 안 열면 다시 잠겨요. 그래서 도착하면 한 번 더 열어요.")
+                    var remoteOn by remember { mutableStateOf(p.approachRemote) }
+                    ToggleRow("처음 감지 때부터 원격으로도 열기", "끔(권장): 멀리서(건물 안 등) 열리는 일을 막아요", remoteOn) {
+                        remoteOn = it; p.approachRemote = it; p.log("멀리서 원격 열기 ${if (it) "허용" else "끔"}")
                     }
-                    OnOffSwitch(arrRemote, { arrRemote = it; p.arrivalRemote = it; p.log("도착 시 원격 보조 ${if (it) "켬" else "끔"}") })
-                }
-                Stepper("'차 바로 옆'으로 보는 거리 (약) — 한 번 더 열기 기준", p.arrivalMeters, "m", 1, 20, listOf(1, 2, 3, 4, 5, 8, 10, 15)) {
-                    p.arrivalMeters = it; arrM = it; p.log("설정 저장: 차 바로 옆 거리 약 ${it}m")
-                }
-                Stepper("디지털키가 안 붙었을 때 원격으로 여는 거리 (약)", p.remoteMeters, "m", 3, 40, listOf(10, 15, 20, 25, 30)) {
-                    p.remoteMeters = it; p.log("설정 저장: 원격 열기 거리 약 ${it}m")
-                }
-                Text("디지털키가 아직 안 붙었는데 이 거리 안으로 오면 기다리지 않고 원격으로 열어요 (위 스위치가 켜져 있을 때). '차 바로 옆' 거리는 그 뒤 30초 자동잠금 대비 한 번 더 열기에만 써요.", fontSize = 12.sp, color = Sub)
-                var pw by remember { mutableStateOf(p.prewarm) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text("외출하면 기아 앱 미리 켜두기", fontSize = 14.sp, color = Txt)
-                        Text("집·회사 와이파이가 끊기는 순간(차로 걸어가기 시작할 때) 폰 화면이 꺼져 있으면 기아 앱을 미리 띄워 둬요. 차에 도착했을 때 앱이 새로 뜨는 시간(약 9초)이 줄어요. 폰을 쓰는 중이면 하지 않아요", fontSize = 12.sp, color = Sub)
+                    var pw by remember { mutableStateOf(p.prewarm) }
+                    ToggleRow("외출하면 기아 앱 미리 켜두기", "집·회사 와이파이가 끊길 때 화면이 꺼져 있으면 기아 앱을 미리 띄워 차에서 더 빨리 열려요", pw) {
+                        pw = it; p.prewarm = it; p.log("기아 앱 미리 켜두기 ${if (it) "켬" else "끔"}")
                     }
-                    OnOffSwitch(pw, { pw = it; p.prewarm = it; p.log("기아 앱 미리 켜두기 ${if (it) "켬" else "끔"}") })
+                    Stepper("디지털키 안 붙을 때 다시 시도", p.retryMax, "번", 0, 10, listOf(0, 1, 2, 3, 5, 6)) {
+                        p.retryMax = it; p.log("설정 저장: 열기 재시도 ${it}번")
+                    }
+                    Hint("기아 앱을 다시 띄우고 '연결하기'를 누르는 횟수예요. 적을수록 건물 안 오감지 때 화면을 덜 가려요.")
+                    Stepper("'걷는 중'으로 보는 걸음 (최근 30초)", p.walkSteps, "걸음", 3, 40, listOf(3, 5, 8, 10, 15, 20)) {
+                        p.walkSteps = it; p.log("설정 저장: 걷는 중 판단 30초에 ${it}걸음")
+                    }
+                    Hint("가만히 있을 때 신호가 흔들려 잘못 열리는 걸 막아요.")
+                    val n = p.calSamples.split(",").count { it.isNotBlank() }
+                    Hint("거리 자동 보정: 기록 ${n}개 · 운전석(1m) 세기 ${p.bleRef1m}. 차에 탈 때마다 스스로 맞춰요.")
+                    SubCard("📱 주머니 속에서도 열리게") {
+                        Hint("폰이 지문·PIN으로 잠겨 있으면 기아 앱을 못 띄워요. '잠금 해제 유지 → 몸에 지니고 있을 때'를 켜면 주머니 속에서도 열려요.")
+                        OutlinedButton({ openLockScreenSettings() }, Modifier.fillMaxWidth()) { Text("잠금 해제 유지 설정 열기") }
+                    }
                 }
-                Stepper("열기 재시도 횟수 (앱 다시 띄우기·'연결하기' 누르기)", p.retryMax, "번", 0, 10, listOf(0, 1, 2, 3, 5, 6)) {
-                    p.retryMax = it; p.log("설정 저장: 열기 재시도 ${it}번")
-                }
-                Text("디지털키가 안 붙을 때 기아 앱을 다시 띄우고 '연결하기'를 누르는 최대 횟수예요. 적을수록 건물 안에서 오감지돼도 화면을 덜 가려요. 0이면 한 번만 시도하고 포기해요.", fontSize = 12.sp, color = Sub)
-                Stepper("'걷는 중'으로 보는 걸음 (최근 30초)", p.walkSteps, "걸음", 3, 40, listOf(3, 5, 8, 10, 15, 20)) {
-                    p.walkSteps = it; p.log("설정 저장: 걷는 중 판단 30초에 ${it}걸음")
-                }
-                Text("가만히 있을 때 신호가 흔들려 잘못 열리는 걸 막아요. 숫자를 크게 하면 더 확실히 걸을 때만 열려요.", fontSize = 12.sp, color = Sub)
             }
 
             // ── 2. 멀어지면 잠금 ──
-            Section("멀어지면 잠금", "내린 뒤 ${stepsNow}걸음 걸어서 멀어지면 잠금",
+            var lockMNow by remember { mutableStateOf(p.lockMeters) }
+            Section("멀어지면 잠금", "${lockMNow}m 이상 · ${stepsNow}걸음 걸어서 멀어지면 잠금",
                 icon = R.drawable.ic_btn_lock, iconBg = Green.copy(alpha = 0.18f)) {
-                Stepper("이만큼 걸어서 멀어지면 잠금", p.stepThreshold, "걸음", 5, 200, listOf(5, 10, 15, 20, 25, 30, 40, 50, 70)) {
-                    p.stepThreshold = it; stepsNow = it; p.log("설정 저장: 잠금 걸음 ${it}걸음")
-                }
-                Stepper("예비 확인 (실시간 감지를 놓쳤을 때)", p.lockDelayMin, "분", 1, 30, listOf(1, 2, 3, 5, 10, 15)) {
-                    p.lockDelayMin = it; p.log("설정 저장: 예비 확인 ${it}분")
-                }
-                Stepper("이 거리 이상 멀어져야 잠금 (약)", p.lockMeters, "m", 3, 50, listOf(5, 8, 10, 15, 20, 30)) {
-                    p.lockMeters = it; p.log("설정 저장: 잠금 거리 약 ${it}m (세기 ${BleNear.rssiAt(it.toDouble(), p.bleRef1m)} 이하)")
-                }
                 val liveLock = remember(live) {
                     val age = (System.currentTimeMillis() - p.lastRssiAt) / 1000
                     if (p.lastRssiAt == 0L || age > 60) "지금 차 신호: 안 잡힘 (멀거나 감시 쉼)" else "지금 차 신호: ${BleNear.dist(p, p.lastRssi)} · ${age}초 전"
                 }
-                Text(liveLock, fontSize = 13.sp, color = Sub)
-                Text("걸음 수와 거리가 둘 다 넘어야 잠겨요. 차 주변(트렁크 등)을 돌아다녀도 안 잠겨요. " +
-                    "가만히 있을 때 조금씩 움직인 걸음은 세지 않아요.", fontSize = 12.sp, color = Sub)
-                var holdNow by remember { mutableStateOf(p.trunkHoldMin) }
-                Stepper("트렁크를 쓴 뒤 자동 잠금을 쉬는 시간", p.trunkHoldMin, "분", 0, 60, listOf(0, 3, 5, 10, 15, 30)) {
-                    p.trunkHoldMin = it; holdNow = it; p.log("설정 저장: 트렁크 후 자동 잠금 보류 ${it}분")
-                }
-                Text(if (holdNow == 0) "0분: 트렁크를 써도 멀어지면(걸음+거리) 바로 잠겨요"
-                     else "트렁크 버튼을 누르면 ${holdNow}분 동안은 멀어져도 잠그지 않아요", fontSize = 12.sp, color = Sub)
-                Stepper("내린 뒤 멀어짐을 지켜보는 최대 시간", p.leaveWatchMin, "분", 5, 120, listOf(10, 15, 20, 30, 60)) {
-                    p.leaveWatchMin = it; p.log("설정 저장: 멀어짐 감시 최대 ${it}분")
-                }
-                Stepper("반복 안전장치: 30분에 이 횟수 넘으면 멈춤", p.brakeCount, "회", 2, 20, listOf(2, 3, 4, 6, 8, 10)) {
-                    p.brakeCount = it; p.log("설정 저장: 반복 안전장치 ${it}회")
-                }
-                var lockRemote by remember { mutableStateOf(p.leaveRemote) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("디지털키가 끊겨도 원격으로 잠금", fontSize = 14.sp, color = Txt)
-                        Text("켬(권장): 멀어지면 디지털키가 끊기므로 원격으로 확실히 잠가요", fontSize = 12.sp, color = Sub)
+                Text(liveLock, fontSize = 14.sp, color = Txt, fontWeight = FontWeight.SemiBold)
+                SubCard("기본") {
+                    Stepper("이 거리 이상 멀어지면", p.lockMeters, "m", 3, 50, listOf(8, 10, 12, 15, 20, 30)) {
+                        p.lockMeters = it; lockMNow = it; p.log("설정 저장: 잠금 거리 약 ${it}m (세기 ${BleNear.rssiAt(it.toDouble(), p.bleRef1m)} 이하)")
                     }
-                    OnOffSwitch(lockRemote, { lockRemote = it; p.leaveRemote = it; p.log("자동 잠금 원격 ${if (it) "허용" else "끔"}") })
-                }
-                var alertOn by remember { mutableStateOf(p.alertLock) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text("'문이 잠기지 않았습니다' 알림 오면 잠금", fontSize = 14.sp, color = Txt)
-                        Text("켬(권장): 기아 앱의 차량상태알림(시동 꺼짐·문 안 잠김)이 오면 바로 잠금을 시도해요. 차 안에 있거나 방금 열었을 땐 무시해요", fontSize = 12.sp, color = Sub)
+                    Stepper("이만큼 걸었으면", p.stepThreshold, "걸음", 5, 200, listOf(5, 10, 15, 20, 30, 50)) {
+                        p.stepThreshold = it; stepsNow = it; p.log("설정 저장: 잠금 걸음 ${it}걸음")
                     }
-                    OnOffSwitch(alertOn, { alertOn = it; p.alertLock = it; p.log("문 안 잠김 알림 잠금 ${if (it) "켬" else "끔"}") })
-                }
-                Stepper("알림 온 뒤 잠그기까지 기다리는 시간", p.alertDelaySec, "초", 0, 1800, listOf(0, 10, 30, 60, 120, 300, 600)) {
-                    p.alertDelaySec = it; p.log("설정 저장: 문 안 잠김 알림 후 ${it}초 뒤 잠금")
-                }
-                Text("0이면 알림이 오자마자 바로 잠금(원격 포함)을 시도해요. 값을 넣으면 그만큼 기다렸다가 시도하고, 그 사이 차에 타거나 직접 잠그거나 열면 취소해요. (60=1분, 300=5분)", fontSize = 12.sp, color = Sub)
-            }
-
-            // ── 3. 차 연결 ──
-            Section("차 신호 등록", if (p.bleAddress.isBlank()) "아직 등록 안 됨 — 차 옆에서 눌러 등록" else "등록됨 · ${p.carBtName.ifBlank { "오디오: EV6" }}", emoji = "🚗",
-                open0 = p.bleAddress.isBlank()) {
-                var bleList by remember { mutableStateOf(listOf<String>()) }
-                var bleSel by remember { mutableStateOf(p.bleAddress) }
-                Button({
-                    bleList = listOf("10초간 주변 신호 찾는 중… (차 바로 옆에서)")
-                    BleNear.discover(ctx) { r ->
-                        bleList = r.ifEmpty { listOf("잡힌 신호 없음 — 블루투스/위치 켜졌는지 확인") }
-                        p.log("신호 찾기 결과 ${r.size}개"); r.take(15).forEach { p.log("  $it") }
+                    Hint("거리와 걸음이 둘 다 넘고, 지금 걷는 중일 때 잠가요. 트렁크 앞에 서 있거나 차 주변을 돌 때는 안 잠겨요. 차 뒤쪽은 거리가 멀게 나오니 10~12m를 추천해요.")
+                    var lockRemote by remember { mutableStateOf(p.leaveRemote) }
+                    ToggleRow("디지털키가 끊겨도 원격으로 잠금", "켬(권장): 멀어지면 디지털키가 끊기므로 원격으로 확실히 잠가요", lockRemote) {
+                        lockRemote = it; p.leaveRemote = it; p.log("자동 잠금 원격 ${if (it) "허용" else "끔"}")
                     }
-                }, Modifier.fillMaxWidth()) { Text("차 옆에서 신호 찾기 (10초)") }
-                Text("선택된 신호: ${bleSel.ifBlank { "없음" }}", fontSize = 13.sp, color = Txt)
-                // 주소를 이미 알면 직접 입력 (재설치·가족 폰에서 차에 안 가도 등록)
-                var manualMac by remember { mutableStateOf("") }
-                val macOk = Regex("^([0-9A-F]{2}:){5}[0-9A-F]{2}$").matches(manualMac)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(manualMac, { manualMac = it.uppercase().filter { c -> c.isLetterOrDigit() || c == ':' }.take(17) },
-                        label = { Text("신호 주소 직접 입력 (예: AA:BB:CC:DD:EE:FF)") }, singleLine = true,
-                        isError = manualMac.isNotEmpty() && !macOk, modifier = Modifier.weight(1f))
-                    Spacer(Modifier.width(8.dp))
-                    Button({
-                        p.bleAddress = manualMac; bleSel = manualMac; p.log("차 신호 직접 등록: $manualMac"); manualMac = ""
-                        Toast.makeText(ctx, "✓ 차 신호를 등록했어요", Toast.LENGTH_SHORT).show()
-                        BleNear.start(ctx, quiet = true)
-                    }, enabled = macOk) { Text("저장") }
-                }
-                // 가족과 공유: 보내기 / 받은 정보 붙여넣기
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton({ shareCar(p) }, Modifier.weight(1f), enabled = bleSel.isNotBlank()) { Text("가족에게 공유") }
-                    Button({
-                        val clip = (getSystemService(android.content.ClipboardManager::class.java))
-                            ?.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString() ?: ""
-                        if (importCar(p, clip, "붙여넣기")) bleSel = p.bleAddress
-                        else Toast.makeText(ctx, "복사한 글에서 차 신호를 못 찾았어요. 받은 메시지를 먼저 복사하세요", Toast.LENGTH_LONG).show()
-                    }, Modifier.weight(1f)) { Text("받은 정보 붙여넣기") }
-                }
-                Text("가족 폰: 받은 메시지의 링크를 누르거나, 메시지를 복사한 뒤 '받은 정보 붙여넣기' → 차에 안 가도 바로 등록돼요",
-                    fontSize = 12.sp, color = Sub)
-                if (bleList.isNotEmpty()) Text("맨 위(가장 센 신호)를 누르세요", fontSize = 12.sp, color = Sub)
-                bleList.forEach { line ->
-                    val mac = line.substringBefore(" ")
-                    TextButton({ if (mac.count { it == ':' } == 5) {
-                        p.bleAddress = mac; bleSel = mac; bleList = emptyList()
-                        Regex("세기=(-?\\d+)").find(line)?.groupValues?.get(1)?.toIntOrNull()?.let {
-                            p.bleRef1m = it.coerceIn(-80, -40); p.calSamples = "${p.bleRef1m}"
-                            p.log("거리 기준 저장: 차 옆 세기 ${p.bleRef1m}")
-                        }
-                        Toast.makeText(ctx, "✓ 차 신호를 등록했어요", Toast.LENGTH_SHORT).show()
-                        BleNear.start(ctx, quiet = true)
-                    } }) { Text(line, fontSize = 12.sp) }
-                }
-                var showBt by remember { mutableStateOf(false) }
-                var btName by remember { mutableStateOf(p.carBtName) }
-                Text("차량 블루투스(오디오): ${btName.ifBlank { "자동 (이름에 EV6)" }}", fontSize = 13.sp, color = Txt)
-                OutlinedButton({ showBt = !showBt }, Modifier.fillMaxWidth()) { Text("차량 블루투스 직접 선택") }
-                if (showBt) bondedDevices().forEach { (nm, a) ->
-                    TextButton({ p.carBtName = nm; p.carBtAddress = a; btName = nm; showBt = false }) { Text("$nm ($a)") }
-                }
-            }
-
-            // ── 4. 배터리 절약 ──
-            Section("배터리 절약", "집·회사 와이파이 ${PowerSaver.homeList(p).size}곳에서 감시 쉼", emoji = "🔋") {
-                // ── 오늘 차 검색 사용량 (앱이 직접 잰 검색 시간 + 대략 추정) ──
-                val usage = remember(live) {
-                    val now = System.currentTimeMillis()
-                    val today = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.KOREA).format(java.util.Date())
-                    var low = if (p.scanDay == today) p.scanLowMs else 0L
-                    var bal = if (p.scanDay == today) p.scanBalMs else 0L
-                    if (p.scanSince > 0) { val ms = (now - p.scanSince).coerceIn(0, 6 * 3600_000L); if (p.scanSinceBal) bal += ms else low += ms }
-                    Triple(low, bal, low / 3600_000.0 * 0.7 + bal / 3600_000.0 * 1.7)   // 저전력 약 0.7mA, 빠른 약 1.7mA 가정
-                }
-                fun hm(ms: Long) = "${ms / 3600_000}시간 ${ms / 60_000 % 60}분"
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card1).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("🔋 오늘 차 검색 사용량", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Txt)
-                    Text("절전 검색 ${hm(usage.first)} · 빠른 검색 ${hm(usage.second)}", fontSize = 14.sp, color = Txt)
-                    Text("예상 사용량 약 ${"%.1f".format(usage.third)}mAh (배터리의 약 ${"%.2f".format(usage.third / 50.0)}%)", fontSize = 14.sp, color = Green, fontWeight = FontWeight.SemiBold)
-                    Text("검색 시간은 앱이 직접 잰 값이고, mAh는 기기마다 다른 대략 추정이에요. 정확한 값은 아래 '안드로이드 배터리 사용량'에서 확인하세요.", fontSize = 11.sp, color = Sub)
-                }
-                OutlinedButton({
-                    try { startActivity(Intent("android.intent.action.POWER_USAGE_SUMMARY")) }
-                    catch (_: Exception) { startActivity(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)) }
-                }, Modifier.fillMaxWidth()) { Text("안드로이드 배터리 사용량 보기") }
-
-                // ── 집 와이파이 추천 (가장 크게 줄어드는 방법) ──
-                val sug = remember(live) { PowerSaver.suggestHome(p) }
-                if (sug != null) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Blue.copy(alpha = 0.18f)).padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("💡 '${sug.first}'에 ${if (sug.second >= 3600) "${sug.second / 3600}시간 ${sug.second / 60 % 60}분" else "${sug.second / 60}분"} 연결돼 있었어요", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Txt)
-                    Text("집 와이파이로 등록하면 집에 있는 동안 차 검색을 완전히 쉬어서 배터리가 가장 많이 절약돼요.", fontSize = 12.sp, color = Sub)
-                    Button({ PowerSaver.addHome(p, sug.first); Toast.makeText(ctx, "✓ '${sug.first}'를 집 와이파이로 등록했어요", Toast.LENGTH_SHORT).show() }) { Text("집 와이파이로 등록") }
-                }
-
-                var deep by remember { mutableStateOf(p.deepSave) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text("가만히 있으면 검색 완전히 쉼 (${p.deepMin}분 뒤)", fontSize = 14.sp, color = Txt)
-                        Text("잠잘 때·책상 앞에서 절약. 움직이면(걸음·몸 움직임) 바로 다시 켜져요", fontSize = 12.sp, color = Sub)
-                    }
-                    OnOffSwitch(deep, { deep = it; p.deepSave = it; if (!it) { p.deepIdle = false; BleNear.start(ctx, quiet = true) }; p.log("깊은 절전 ${if (it) "켬" else "끔"}") })
-                }
-                Stepper("절전 검색으로 낮추기까지 (가만히 있는 시간)", p.idleMin, "분", 1, 60, listOf(1, 3, 5, 10, 15, 30)) {
-                    p.idleMin = it; p.log("설정 저장: 절전 전환 ${it}분")
-                }
-                Stepper("검색을 완전히 쉬기까지 (가만히 있는 시간)", p.deepMin, "분", 5, 240, listOf(10, 15, 30, 60, 120, 180)) {
-                    p.deepMin = it; p.log("설정 저장: 깊은 절전 ${it}분")
-                }
-                Stepper("집 와이파이 추천 기준 (연결된 시간)", p.suggestMin, "분", 5, 1440, listOf(10, 30, 60, 120, 240, 480)) {
-                    p.suggestMin = it; p.log("설정 저장: 와이파이 추천 ${it}분")
-                }
-                var ms by remember { mutableStateOf(p.motionSave) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("가만히 있으면 절전 감시 (${p.idleMin}분 뒤)", fontSize = 14.sp, color = Txt, modifier = Modifier.weight(1f))
-                    OnOffSwitch(ms, { ms = it; p.motionSave = it; if (!it) { p.bleActive = true; BleNear.start(ctx, quiet = true) } })
-                }
-                Text("이 와이파이에 연결돼 있으면 차 감시 쉼 (여러 개 체크)", fontSize = 14.sp, color = Txt)
-                var homes by remember { mutableStateOf(PowerSaver.homeList(p)) }
-                val cur = PowerSaver.currentSsid
-                val all = (listOfNotNull(cur.ifEmpty { null }) + homes + PowerSaver.history(p)).distinct()
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card1)) {
-                    if (all.isEmpty()) Text("아직 기록 없음 — 와이파이에 연결되면 여기 나타나요",
-                        fontSize = 13.sp, color = Sub, modifier = Modifier.padding(14.dp))
-                    all.forEach { s ->
-                        val on = s in homes
-                        val toggle = { if (on) PowerSaver.removeHome(p, s) else PowerSaver.addHome(p, s); homes = PowerSaver.homeList(p) }
-                        Row(Modifier.fillMaxWidth().clickable { toggle() }.padding(horizontal = 8.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(on, { toggle() })
-                            Text(s, fontSize = 14.sp, color = Txt, modifier = Modifier.weight(1f))
-                            val secs = PowerSaver.wifiTotals(p).firstOrNull { it.first == s }?.second ?: 0L
-                            if (secs >= 3600) Text("${secs / 3600}시간", fontSize = 12.sp, color = Sub, modifier = Modifier.padding(end = 8.dp))
-                            if (s == cur) Text("연결됨", fontSize = 12.sp, color = Green, modifier = Modifier.padding(end = 10.dp))
-                        }
+                    var alertOn by remember { mutableStateOf(p.alertLock) }
+                    ToggleRow("'문이 잠기지 않았습니다' 알림 오면 잠금", "켬(권장): 기아 앱 알림이 오면 잠금을 시도해요", alertOn) {
+                        alertOn = it; p.alertLock = it; p.log("문 안 잠김 알림 잠금 ${if (it) "켬" else "끔"}")
                     }
                 }
-                var manual by remember { mutableStateOf("") }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(manual, { manual = it }, label = { Text("와이파이 이름 직접 입력") },
-                        singleLine = true, modifier = Modifier.weight(1f))
-                    Spacer(Modifier.width(8.dp))
-                    OutlinedButton({ PowerSaver.addHome(p, manual); manual = ""; homes = PowerSaver.homeList(p) }, enabled = manual.isNotBlank()) { Text("추가") }
-                }
-                Text("※ 주차장까지 잡히는 와이파이는 넣지 마세요 — 연결된 동안 다가가도 안 열려요", fontSize = 12.sp, color = Sub)
-            }
-
-            // ── 5. 업데이트 ──
-            // ── 위젯: 버튼을 끌어서 칸에 넣기 (1~3개 자유) ──
-            var wSaved by remember { mutableStateOf(DagaWidget.order(p)) }
-            fun wDesc(o: List<String>) = o.filter { it.isNotEmpty() }.joinToString(" · ") { DagaWidget.label(it) }.ifEmpty { "비어 있음" }
-            Section("위젯", "버튼: " + wDesc(wSaved), emoji = "🧩") {
-                var slots by remember { mutableStateOf(wSaved) }
-                val slotRects = remember { mutableStateMapOf<Int, Rect>() }
-                var dragKey by remember { mutableStateOf<String?>(null) }
-                var dragStart by remember { mutableStateOf(Offset.Zero) }
-                var dragDelta by remember { mutableStateOf(Offset.Zero) }
-                var hover by remember { mutableStateOf(-1) }
-                fun put(k: String, i: Int) { slots = slots.map { if (it == k) "" else it }.toMutableList().also { it[i] = k } }
-
-                Text("아래 버튼을 끌어서 위젯 칸에 놓으세요", fontSize = 14.sp, color = Txt)
-                // 위젯 미리보기 (실제 위젯과 같은 모양)
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Bg).padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Image(painterResource(R.drawable.ic_btn_unlock), null, Modifier.size(16.dp))   // (적응형 앱 아이콘은 그릴 수 없음)
-                        Text(" 다가키", fontSize = 12.sp, color = Txt, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        Text("앱 열기 ›", fontSize = 11.sp, color = Sub)
+                MoreSettings {
+                    Stepper("알림 온 뒤 잠그기까지 기다리기", p.alertDelaySec, "초", 0, 1800, listOf(0, 10, 30, 60, 120, 300)) {
+                        p.alertDelaySec = it; p.log("설정 저장: 문 안 잠김 알림 후 ${it}초 뒤 잠금")
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        slots.forEachIndexed { i, k ->
-                            val hot = hover == i
-                            Box(Modifier.weight(1f).height(60.dp)
-                                .onGloballyPositioned { slotRects[i] = it.boundsInRoot() }
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (hot) Blue.copy(alpha = 0.35f) else if (k.isEmpty()) Card1 else Card2)
-                                .border(2.dp, if (hot) Blue else if (k.isEmpty()) Sub.copy(alpha = 0.4f) else Color.Transparent, RoundedCornerShape(14.dp))
-                                .clickable(enabled = k.isNotEmpty()) { slots = slots.toMutableList().also { it[i] = "" } },
-                                contentAlignment = Alignment.Center) {
-                                if (k.isEmpty()) Text("빈 칸", fontSize = 12.sp, color = Sub)
-                                else Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Image(painterResource(DagaWidget.icon(k)), null, Modifier.size(20.dp))
-                                    Text(" " + DagaWidget.label(k), fontSize = 13.sp, color = Txt, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
+                    Hint("0이면 바로 잠가요. 기다리는 동안 차에 타거나 직접 잠그면 취소돼요. (60=1분)")
+                    var holdNow by remember { mutableStateOf(p.trunkHoldMin) }
+                    Stepper("트렁크 버튼을 쓴 뒤 자동 잠금 쉬기", p.trunkHoldMin, "분", 0, 60, listOf(0, 3, 5, 10, 15, 30)) {
+                        p.trunkHoldMin = it; holdNow = it; p.log("설정 저장: 트렁크 후 자동 잠금 보류 ${it}분")
+                    }
+                    Hint(if (holdNow == 0) "0분: 트렁크 버튼을 써도 멀어지면 잠가요" else "다가키의 트렁크 버튼을 누르면 ${holdNow}분 동안은 잠그지 않아요 (차에서 직접 연 트렁크는 몰라요)")
+                    Stepper("예비 확인 (실시간 감지를 놓쳤을 때)", p.lockDelayMin, "분", 1, 30, listOf(1, 2, 3, 5, 10, 15)) {
+                        p.lockDelayMin = it; p.log("설정 저장: 예비 확인 ${it}분")
+                    }
+                    Stepper("내린 뒤 멀어짐을 지켜보는 최대 시간", p.leaveWatchMin, "분", 5, 120, listOf(10, 15, 20, 30, 60)) {
+                        p.leaveWatchMin = it; p.log("설정 저장: 멀어짐 감시 최대 ${it}분")
+                    }
+                    Stepper("반복 안전장치: 30분에 이 횟수 넘으면 멈춤", p.brakeCount, "회", 2, 20, listOf(2, 3, 4, 6, 8, 10)) {
+                        p.brakeCount = it; p.log("설정 저장: 반복 안전장치 ${it}회")
                     }
                 }
-                Text("칸을 누르면 비워져요 · 빈 칸은 위젯에서 사라지고 남은 버튼이 넓어져요", fontSize = 12.sp, color = Sub)
-
-                // 끌어다 놓을 버튼들 (눌러도 첫 빈 칸에 들어감)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DagaWidget.KEYS.forEach { k ->
-                        var origin by remember { mutableStateOf(Offset.Zero) }
-                        val dragging = dragKey == k
-                        Box(Modifier.weight(1f).height(56.dp)
-                            .zIndex(if (dragging) 1f else 0f)
-                            .onGloballyPositioned { origin = it.boundsInRoot().center }
-                            .graphicsLayer { if (dragging) { translationX = dragDelta.x; translationY = dragDelta.y; scaleX = 1.08f; scaleY = 1.08f } }
-                            .clip(RoundedCornerShape(14.dp)).background(if (dragging) Blue else Card1)
-                            .pointerInput(k) {
-                                detectDragGestures(
-                                    onDragStart = { dragKey = k; dragStart = origin; dragDelta = Offset.Zero },
-                                    onDrag = { ch, amt ->
-                                        ch.consume(); dragDelta += amt
-                                        val at = dragStart + dragDelta
-                                        hover = slotRects.entries.firstOrNull { it.value.contains(at) }?.key ?: -1
-                                    },
-                                    onDragEnd = { if (hover >= 0) put(k, hover); dragKey = null; hover = -1; dragDelta = Offset.Zero },
-                                    onDragCancel = { dragKey = null; hover = -1; dragDelta = Offset.Zero })
-                            }
-                            .clickable { val e = slots.indexOfFirst { it.isEmpty() }; if (e >= 0) put(k, e) },
-                            contentAlignment = Alignment.Center) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Image(painterResource(DagaWidget.icon(k)), null, Modifier.size(20.dp))
-                                Text(" " + DagaWidget.label(k), fontSize = 13.sp, color = Txt, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Button({
-                        p.widgetOrder = slots.joinToString(","); wSaved = slots
-                        DagaWidget.refresh(ctx, null); p.log("위젯 저장: " + wDesc(slots))
-                        Toast.makeText(ctx, "✓ 위젯을 저장했어요", Toast.LENGTH_SHORT).show()
-                    }, enabled = slots != wSaved) { Text("저장") }
-                    Spacer(Modifier.width(12.dp))
-                    Text(if (slots != wSaved) "아직 저장 안 됨" else "✓ 저장됨", fontSize = 13.sp, color = if (slots != wSaved) Red else Green)
-                    Spacer(Modifier.weight(1f))
-                    TextButton({ slots = DagaWidget.KEYS }) { Text("기본값") }
-                }
-                Text("위젯 추가: 홈 화면 빈 곳을 길게 누르기 → 위젯 → 다가키 (3×1). 예전 위젯은 지우고 다시 추가하세요.",
-                    fontSize = 12.sp, color = Sub)
             }
 
             // ── 시간 설정: 쉬는 시간 / 이 시간에만 동작 (여러 개) ──
@@ -1182,36 +994,266 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            Section("문 상태 확인", if (p.doorCheck) "제어탭에서 잠김/열림을 읽어 판단해요" else "꺼짐 — 예전 방식(버튼만 누름)", emoji = "🔍") {
-                var dc by remember { mutableStateOf(p.doorCheck) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text("제어탭에서 문 상태를 읽어 판단", fontSize = 14.sp, color = Txt)
-                        Text("이미 잠겨 있으면 잠그지 않고, 잠근 뒤 실제로 잠겼는지 확인해요. 문제가 생기면 끄면 예전 방식으로 돌아가요", fontSize = 12.sp, color = Sub)
+            GroupHeader("차 연결")
+            // ── 3. 차 연결 ──
+            Section("차 신호 등록", if (p.bleAddress.isBlank()) "아직 등록 안 됨 — 차 옆에서 눌러 등록" else "등록됨 · ${p.carBtName.ifBlank { "오디오: EV6" }}", emoji = "🚗",
+                open0 = p.bleAddress.isBlank()) {
+                var bleList by remember { mutableStateOf(listOf<String>()) }
+                var bleSel by remember { mutableStateOf(p.bleAddress) }
+                Button({
+                    bleList = listOf("10초간 주변 신호 찾는 중… (차 바로 옆에서)")
+                    BleNear.discover(ctx) { r ->
+                        bleList = r.ifEmpty { listOf("잡힌 신호 없음 — 블루투스/위치 켜졌는지 확인") }
+                        p.log("신호 찾기 결과 ${r.size}개"); r.take(15).forEach { p.log("  $it") }
                     }
-                    OnOffSwitch(dc, { dc = it; p.doorCheck = it; p.log("문 상태 확인 ${if (it) "켬" else "끔"}") })
-                }
-                var lv by remember { mutableStateOf(p.lockVerify) }
+                }, Modifier.fillMaxWidth()) { Text("차 옆에서 신호 찾기 (10초)") }
+                Text("선택된 신호: ${bleSel.ifBlank { "없음" }}", fontSize = 13.sp, color = Txt)
+                // 주소를 이미 알면 직접 입력 (재설치·가족 폰에서 차에 안 가도 등록)
+                var manualMac by remember { mutableStateOf("") }
+                val macOk = Regex("^([0-9A-F]{2}:){5}[0-9A-F]{2}$").matches(manualMac)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text("디지털키로 잠근 뒤 실제로 잠겼는지 확인", fontSize = 14.sp, color = Txt)
-                        Text("잠금 버튼을 누른 뒤 제어탭에서 문 상태를 읽고, 안 잠겼으면 최대 2번 다시 잠가요. 잠그는 데 몇 초 더 걸려요 (위 '문 상태 확인'이 켜져 있을 때만)", fontSize = 12.sp, color = Sub)
+                    OutlinedTextField(manualMac, { manualMac = it.uppercase().filter { c -> c.isLetterOrDigit() || c == ':' }.take(17) },
+                        label = { Text("신호 주소 직접 입력 (예: AA:BB:CC:DD:EE:FF)") }, singleLine = true,
+                        isError = manualMac.isNotEmpty() && !macOk, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    Button({
+                        p.bleAddress = manualMac; bleSel = manualMac; p.log("차 신호 직접 등록: $manualMac"); manualMac = ""
+                        Toast.makeText(ctx, "✓ 차 신호를 등록했어요", Toast.LENGTH_SHORT).show()
+                        BleNear.start(ctx, quiet = true)
+                    }, enabled = macOk) { Text("저장") }
+                }
+                // 가족과 공유: 보내기 / 받은 정보 붙여넣기
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton({ shareCar(p) }, Modifier.weight(1f), enabled = bleSel.isNotBlank()) { Text("가족에게 공유") }
+                    Button({
+                        val clip = (getSystemService(android.content.ClipboardManager::class.java))
+                            ?.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString() ?: ""
+                        if (importCar(p, clip, "붙여넣기")) bleSel = p.bleAddress
+                        else Toast.makeText(ctx, "복사한 글에서 차 신호를 못 찾았어요. 받은 메시지를 먼저 복사하세요", Toast.LENGTH_LONG).show()
+                    }, Modifier.weight(1f)) { Text("받은 정보 붙여넣기") }
+                }
+                Text("가족 폰: 받은 메시지의 링크를 누르거나, 메시지를 복사한 뒤 '받은 정보 붙여넣기' → 차에 안 가도 바로 등록돼요",
+                    fontSize = 12.sp, color = Sub)
+                if (bleList.isNotEmpty()) Text("맨 위(가장 센 신호)를 누르세요", fontSize = 12.sp, color = Sub)
+                bleList.forEach { line ->
+                    val mac = line.substringBefore(" ")
+                    TextButton({ if (mac.count { it == ':' } == 5) {
+                        p.bleAddress = mac; bleSel = mac; bleList = emptyList()
+                        Regex("세기=(-?\\d+)").find(line)?.groupValues?.get(1)?.toIntOrNull()?.let {
+                            p.bleRef1m = it.coerceIn(-80, -40); p.calSamples = "${p.bleRef1m}"
+                            p.log("거리 기준 저장: 차 옆 세기 ${p.bleRef1m}")
+                        }
+                        Toast.makeText(ctx, "✓ 차 신호를 등록했어요", Toast.LENGTH_SHORT).show()
+                        BleNear.start(ctx, quiet = true)
+                    } }) { Text(line, fontSize = 12.sp) }
+                }
+                var showBt by remember { mutableStateOf(false) }
+                var btName by remember { mutableStateOf(p.carBtName) }
+                Text("차량 블루투스(오디오): ${btName.ifBlank { "자동 (이름에 EV6)" }}", fontSize = 13.sp, color = Txt)
+                OutlinedButton({ showBt = !showBt }, Modifier.fillMaxWidth()) { Text("차량 블루투스 직접 선택") }
+                if (showBt) bondedDevices().forEach { (nm, a) ->
+                    TextButton({ p.carBtName = nm; p.carBtAddress = a; btName = nm; showBt = false }) { Text("$nm ($a)") }
+                }
+            }
+
+            GroupHeader("편의·배터리")
+            // ── 5. 업데이트 ──
+            // ── 위젯: 버튼을 끌어서 칸에 넣기 (1~3개 자유) ──
+            var wSaved by remember { mutableStateOf(DagaWidget.order(p)) }
+            fun wDesc(o: List<String>) = o.filter { it.isNotEmpty() }.joinToString(" · ") { DagaWidget.label(it) }.ifEmpty { "비어 있음" }
+            Section("위젯", "버튼: " + wDesc(wSaved), emoji = "🧩") {
+                var slots by remember { mutableStateOf(wSaved) }
+                val slotRects = remember { mutableStateMapOf<Int, Rect>() }
+                var dragKey by remember { mutableStateOf<String?>(null) }
+                var dragStart by remember { mutableStateOf(Offset.Zero) }
+                var dragDelta by remember { mutableStateOf(Offset.Zero) }
+                var hover by remember { mutableStateOf(-1) }
+                fun put(k: String, i: Int) { slots = slots.map { if (it == k) "" else it }.toMutableList().also { it[i] = k } }
+
+                Text("아래 버튼을 끌어서 위젯 칸에 놓으세요", fontSize = 14.sp, color = Txt)
+                // 위젯 미리보기 (실제 위젯과 같은 모양)
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Bg).padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Image(painterResource(R.drawable.ic_btn_unlock), null, Modifier.size(16.dp))   // (적응형 앱 아이콘은 그릴 수 없음)
+                        Text(" 다가키", fontSize = 12.sp, color = Txt, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text("앱 열기 ›", fontSize = 11.sp, color = Sub)
                     }
-                    OnOffSwitch(lv, { lv = it; p.lockVerify = it; p.log("잠금 후 상태 확인 ${if (it) "켬" else "끔"}") })
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        slots.forEachIndexed { i, k ->
+                            val hot = hover == i
+                            Box(Modifier.weight(1f).height(60.dp)
+                                .onGloballyPositioned { slotRects[i] = it.boundsInRoot() }
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (hot) Blue.copy(alpha = 0.35f) else if (k.isEmpty()) Card1 else Card2)
+                                .border(2.dp, if (hot) Blue else if (k.isEmpty()) Sub.copy(alpha = 0.4f) else Color.Transparent, RoundedCornerShape(14.dp))
+                                .clickable(enabled = k.isNotEmpty()) { slots = slots.toMutableList().also { it[i] = "" } },
+                                contentAlignment = Alignment.Center) {
+                                if (k.isEmpty()) Text("빈 칸", fontSize = 12.sp, color = Sub)
+                                else Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Image(painterResource(DagaWidget.icon(k)), null, Modifier.size(20.dp))
+                                    Text(" " + DagaWidget.label(k), fontSize = 13.sp, color = Txt, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
                 }
-                Text("기아 앱 제어탭은 화면을 아래로 당겨야 최신 상태로 새로고침돼요. 앱이 먼저 당긴 뒤 아래 시간만큼 기다려서 확인해요.", fontSize = 12.sp, color = Sub)
-                Stepper("같은 상태가 이 시간 이상 보여야 믿음", p.doorStableSec, "초", 1, 15, listOf(1, 2, 3, 5, 8, 10)) {
-                    p.doorStableSec = it; p.log("설정 저장: 문 상태 안정 ${it}초")
+                Text("칸을 누르면 비워져요 · 빈 칸은 위젯에서 사라지고 남은 버튼이 넓어져요", fontSize = 12.sp, color = Sub)
+
+                // 끌어다 놓을 버튼들 (눌러도 첫 빈 칸에 들어감)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DagaWidget.KEYS.forEach { k ->
+                        var origin by remember { mutableStateOf(Offset.Zero) }
+                        val dragging = dragKey == k
+                        Box(Modifier.weight(1f).height(56.dp)
+                            .zIndex(if (dragging) 1f else 0f)
+                            .onGloballyPositioned { origin = it.boundsInRoot().center }
+                            .graphicsLayer { if (dragging) { translationX = dragDelta.x; translationY = dragDelta.y; scaleX = 1.08f; scaleY = 1.08f } }
+                            .clip(RoundedCornerShape(14.dp)).background(if (dragging) Blue else Card1)
+                            .pointerInput(k) {
+                                detectDragGestures(
+                                    onDragStart = { dragKey = k; dragStart = origin; dragDelta = Offset.Zero },
+                                    onDrag = { ch, amt ->
+                                        ch.consume(); dragDelta += amt
+                                        val at = dragStart + dragDelta
+                                        hover = slotRects.entries.firstOrNull { it.value.contains(at) }?.key ?: -1
+                                    },
+                                    onDragEnd = { if (hover >= 0) put(k, hover); dragKey = null; hover = -1; dragDelta = Offset.Zero },
+                                    onDragCancel = { dragKey = null; hover = -1; dragDelta = Offset.Zero })
+                            }
+                            .clickable { val e = slots.indexOfFirst { it.isEmpty() }; if (e >= 0) put(k, e) },
+                            contentAlignment = Alignment.Center) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Image(painterResource(DagaWidget.icon(k)), null, Modifier.size(20.dp))
+                                Text(" " + DagaWidget.label(k), fontSize = 13.sp, color = Txt, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
                 }
-                Stepper("아래로 당긴 뒤 기다리는 시간", p.refreshWaitSec, "초", 1, 15, listOf(2, 3, 4, 5, 8, 10)) {
-                    p.refreshWaitSec = it; p.log("설정 저장: 새로고침 대기 ${it}초")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button({
+                        p.widgetOrder = slots.joinToString(","); wSaved = slots
+                        DagaWidget.refresh(ctx, null); p.log("위젯 저장: " + wDesc(slots))
+                        Toast.makeText(ctx, "✓ 위젯을 저장했어요", Toast.LENGTH_SHORT).show()
+                    }, enabled = slots != wSaved) { Text("저장") }
+                    Spacer(Modifier.width(12.dp))
+                    Text(if (slots != wSaved) "아직 저장 안 됨" else "✓ 저장됨", fontSize = 13.sp, color = if (slots != wSaved) Red else Green)
+                    Spacer(Modifier.weight(1f))
+                    TextButton({ slots = DagaWidget.KEYS }) { Text("기본값") }
                 }
-                Stepper("누른 뒤 상태가 안 바뀌면 다시 당기기까지", p.verifyRefreshSec, "초", 2, 30, listOf(3, 4, 6, 8, 10, 15)) {
-                    p.verifyRefreshSec = it; p.log("설정 저장: 다시 당기기 ${it}초")
+                Text("위젯 추가: 홈 화면 빈 곳을 길게 누르기 → 위젯 → 다가키 (3×1). 예전 위젯은 지우고 다시 추가하세요.",
+                    fontSize = 12.sp, color = Sub)
+            }
+
+            // ── 4. 배터리 절약 ──
+            Section("배터리 절약", "집·회사 와이파이 ${PowerSaver.homeList(p).size}곳에서 감시 쉼", emoji = "🔋") {
+                // ── 오늘 차 검색 사용량 (앱이 직접 잰 검색 시간 + 대략 추정) ──
+                val usage = remember(live) {
+                    val now = System.currentTimeMillis()
+                    val today = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.KOREA).format(java.util.Date())
+                    var low = if (p.scanDay == today) p.scanLowMs else 0L
+                    var bal = if (p.scanDay == today) p.scanBalMs else 0L
+                    if (p.scanSince > 0) { val ms = (now - p.scanSince).coerceIn(0, 6 * 3600_000L); if (p.scanSinceBal) bal += ms else low += ms }
+                    Triple(low, bal, low / 3600_000.0 * 0.7 + bal / 3600_000.0 * 1.7)   // 저전력 약 0.7mA, 빠른 약 1.7mA 가정
                 }
-                Stepper("누른 뒤 상태가 안 바뀌면 다시 누르기까지", p.verifyTimeoutSec, "초", 5, 60, listOf(8, 10, 15, 20, 30, 45)) {
-                    p.verifyTimeoutSec = it; p.log("설정 저장: 다시 누르기 ${it}초")
+                fun hm(ms: Long) = "${ms / 3600_000}시간 ${ms / 60_000 % 60}분"
+                SubCard("오늘 차 검색 사용량") {
+                    Text("약 ${"%.1f".format(usage.third)}mAh · 배터리의 약 ${"%.2f".format(usage.third / 50.0)}%", fontSize = 16.sp, color = Green, fontWeight = FontWeight.Bold)
+                    Hint("절전 검색 ${hm(usage.first)} · 빠른 검색 ${hm(usage.second)} (mAh는 대략 추정)")
                 }
+
+                // ── 집 와이파이 추천 (가장 크게 줄어드는 방법) ──
+                val sug = remember(live) { PowerSaver.suggestHome(p) }
+                if (sug != null) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Blue.copy(alpha = 0.18f)).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("💡 '${sug.first}'에 ${if (sug.second >= 3600) "${sug.second / 3600}시간 ${sug.second / 60 % 60}분" else "${sug.second / 60}분"} 연결돼 있었어요", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Txt)
+                    Hint("집 와이파이로 등록하면 집에 있는 동안 차 검색을 완전히 쉬어서 배터리가 가장 많이 절약돼요.")
+                    Button({ PowerSaver.addHome(p, sug.first); Toast.makeText(ctx, "✓ '${sug.first}'를 집 와이파이로 등록했어요", Toast.LENGTH_SHORT).show() }) { Text("집 와이파이로 등록") }
+                }
+
+                SubCard("이 와이파이에 연결돼 있으면 차 감시 쉼") {
+                    var homes by remember { mutableStateOf(PowerSaver.homeList(p)) }
+                    val cur = PowerSaver.currentSsid
+                    val all = (listOfNotNull(cur.ifEmpty { null }) + homes + PowerSaver.history(p)).distinct()
+                    var showAll by remember { mutableStateOf(false) }
+                    val others = all.filter { it !in homes && it != cur }
+                    val shown = if (showAll) all else all.filter { it in homes || it == cur } + others.take(3)
+                    Column {
+                        if (all.isEmpty()) Hint("아직 기록 없음 — 와이파이에 연결되면 여기 나타나요")
+                        shown.forEach { s ->
+                            val on = s in homes
+                            val toggle = { if (on) PowerSaver.removeHome(p, s) else PowerSaver.addHome(p, s); homes = PowerSaver.homeList(p) }
+                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { toggle() }.padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(on, { toggle() })
+                                Text(s, fontSize = 14.sp, color = Txt, modifier = Modifier.weight(1f))
+                                val secs = PowerSaver.wifiTotals(p).firstOrNull { it.first == s }?.second ?: 0L
+                                if (secs >= 3600) Text("${secs / 3600}시간", fontSize = 12.sp, color = Sub, modifier = Modifier.padding(end = 8.dp))
+                                if (s == cur) Text("연결됨", fontSize = 12.sp, color = Green, modifier = Modifier.padding(end = 6.dp))
+                            }
+                        }
+                        if (others.size > 3) TextButton({ showAll = !showAll }) {
+                            Text(if (showAll) "접기 ▴" else "다른 와이파이 ${others.size - 3}개 더 보기 ▾", color = Blue)
+                        }
+                    }
+                    var manual by remember { mutableStateOf("") }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(manual, { manual = it }, label = { Text("와이파이 이름 직접 입력") },
+                            singleLine = true, modifier = Modifier.weight(1f))
+                        Spacer(Modifier.width(8.dp))
+                        OutlinedButton({ PowerSaver.addHome(p, manual); manual = ""; homes = PowerSaver.homeList(p) }, enabled = manual.isNotBlank()) { Text("추가") }
+                    }
+                    Hint("※ 주차장까지 잡히는 와이파이는 넣지 마세요 — 연결된 동안 다가가도 안 열려요")
+                }
+
+                MoreSettings {
+                    var ms by remember { mutableStateOf(p.motionSave) }
+                    ToggleRow("가만히 있으면 절전 감시", "${p.idleMin}분간 안 움직이면 검색을 느리게 해요. 걸으면 바로 빨라져요", ms) {
+                        ms = it; p.motionSave = it; if (!it) { p.bleActive = true; BleNear.start(ctx, quiet = true) }
+                    }
+                    var deep by remember { mutableStateOf(p.deepSave) }
+                    ToggleRow("오래 가만히 있으면 검색 완전히 쉼", "${p.deepMin}분 뒤 · 잠잘 때·책상 앞에서 절약. 움직이면 바로 다시 켜져요", deep) {
+                        deep = it; p.deepSave = it; if (!it) { p.deepIdle = false; BleNear.start(ctx, quiet = true) }; p.log("깊은 절전 ${if (it) "켬" else "끔"}")
+                    }
+                    Stepper("절전 감시로 낮추기까지", p.idleMin, "분", 1, 60, listOf(1, 3, 5, 10, 15, 30)) {
+                        p.idleMin = it; p.log("설정 저장: 절전 전환 ${it}분")
+                    }
+                    Stepper("검색을 완전히 쉬기까지", p.deepMin, "분", 5, 240, listOf(10, 15, 30, 60, 120, 180)) {
+                        p.deepMin = it; p.log("설정 저장: 깊은 절전 ${it}분")
+                    }
+                    Stepper("집 와이파이 추천 기준 (연결된 시간)", p.suggestMin, "분", 5, 1440, listOf(10, 30, 60, 120, 240, 480)) {
+                        p.suggestMin = it; p.log("설정 저장: 와이파이 추천 ${it}분")
+                    }
+                    OutlinedButton({
+                        try { startActivity(Intent("android.intent.action.POWER_USAGE_SUMMARY")) }
+                        catch (_: Exception) { startActivity(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)) }
+                    }, Modifier.fillMaxWidth()) { Text("안드로이드 배터리 사용량 보기") }
+                }
+            }
+
+            GroupHeader("앱 관리")
+            Section("업데이트", "현재 v${Updater.installedVersion(ctx)}", emoji = "⬆️") {
+                var au by remember { mutableStateOf(p.autoUpdate) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("새 버전 자동 확인 (12시간마다)", fontSize = 14.sp, color = Txt)
+                        Text("인터넷은 GitHub에서 새 버전 확인·다운로드에만 써요", fontSize = 12.sp, color = Sub)
+                    }
+                    OnOffSwitch(au, { au = it; p.autoUpdate = it; Updater.schedule(ctx) })
+                }
+                var chk by remember { mutableStateOf("") }
+                OutlinedButton({
+                    chk = "확인 중…"
+                    sc.launch {
+                        val ok = withContext(Dispatchers.IO) { Updater.fetch(ctx) }
+                        chk = when {
+                            !ok -> "확인 실패 — 인터넷 연결을 확인하세요"
+                            Updater.hasUpdate(ctx) -> "새 버전 ${p.updTag} 이 있어요 — 첫 화면 위쪽 '업데이트'를 누르세요"
+                            else -> "✓ 최신 버전이에요"
+                        }
+                    }
+                }, Modifier.fillMaxWidth()) { Text("지금 새 버전 확인") }
+                if (chk.isNotEmpty()) Text(chk, fontSize = 13.sp, color = Txt)
             }
 
             Section("설정 백업·복원", "앱을 지우고 다시 설치해도 설정을 되돌려요", emoji = "💾") {
@@ -1237,28 +1279,31 @@ class MainActivity : ComponentActivity() {
                 }, Modifier.fillMaxWidth()) { Text("복사한 코드 붙여넣어 복원") }
             }
 
-            Section("업데이트", "현재 v${Updater.installedVersion(ctx)}", emoji = "⬆️") {
-                var au by remember { mutableStateOf(p.autoUpdate) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("새 버전 자동 확인 (12시간마다)", fontSize = 14.sp, color = Txt)
-                        Text("인터넷은 GitHub에서 새 버전 확인·다운로드에만 써요", fontSize = 12.sp, color = Sub)
-                    }
-                    OnOffSwitch(au, { au = it; p.autoUpdate = it; Updater.schedule(ctx) })
+            GroupHeader("고급·문제 해결")
+            Section("문 상태 확인", if (p.doorCheck) "기아 앱 제어탭에서 잠김/열림을 읽어 판단" else "꺼짐 — 버튼만 누르는 예전 방식", emoji = "🔍") {
+                var dc by remember { mutableStateOf(p.doorCheck) }
+                ToggleRow("제어탭에서 문 상태를 읽어 판단", "켬(권장): 이미 잠겨 있으면 다시 안 잠그고, 결과를 확인해요. 문제가 생기면 끄세요", dc) {
+                    dc = it; p.doorCheck = it; p.log("문 상태 확인 ${if (it) "켬" else "끔"}")
                 }
-                var chk by remember { mutableStateOf("") }
-                OutlinedButton({
-                    chk = "확인 중…"
-                    sc.launch {
-                        val ok = withContext(Dispatchers.IO) { Updater.fetch(ctx) }
-                        chk = when {
-                            !ok -> "확인 실패 — 인터넷 연결을 확인하세요"
-                            Updater.hasUpdate(ctx) -> "새 버전 ${p.updTag} 이 있어요 — 첫 화면 위쪽 '업데이트'를 누르세요"
-                            else -> "✓ 최신 버전이에요"
-                        }
+                var lv by remember { mutableStateOf(p.lockVerify) }
+                ToggleRow("디지털키로 잠근 뒤 실제로 잠겼는지 확인", "안 잠겼으면 최대 2번 다시 잠가요. 몇 초 더 걸려요", lv) {
+                    lv = it; p.lockVerify = it; p.log("잠금 후 상태 확인 ${if (it) "켬" else "끔"}")
+                }
+                MoreSettings("시간 값 (문제 있을 때만)") {
+                    Hint("기아 앱 제어탭은 아래로 당겨야 새로고침돼요. 앱이 먼저 당긴 뒤 아래 시간만큼 기다려 확인해요.")
+                    Stepper("같은 상태가 이 시간 이상 보여야 믿음", p.doorStableSec, "초", 1, 15, listOf(1, 2, 3, 5, 8, 10)) {
+                        p.doorStableSec = it; p.log("설정 저장: 문 상태 안정 ${it}초")
                     }
-                }, Modifier.fillMaxWidth()) { Text("지금 새 버전 확인") }
-                if (chk.isNotEmpty()) Text(chk, fontSize = 13.sp, color = Txt)
+                    Stepper("아래로 당긴 뒤 기다리는 시간", p.refreshWaitSec, "초", 1, 15, listOf(2, 3, 4, 5, 8, 10)) {
+                        p.refreshWaitSec = it; p.log("설정 저장: 새로고침 대기 ${it}초")
+                    }
+                    Stepper("누른 뒤 안 바뀌면 다시 당기기까지", p.verifyRefreshSec, "초", 2, 30, listOf(3, 4, 6, 8, 10, 15)) {
+                        p.verifyRefreshSec = it; p.log("설정 저장: 다시 당기기 ${it}초")
+                    }
+                    Stepper("누른 뒤 안 바뀌면 다시 누르기까지", p.verifyTimeoutSec, "초", 5, 60, listOf(8, 10, 15, 20, 30, 45)) {
+                        p.verifyTimeoutSec = it; p.log("설정 저장: 다시 누르기 ${it}초")
+                    }
+                }
             }
 
             // ── 6. 문제 해결 ──
