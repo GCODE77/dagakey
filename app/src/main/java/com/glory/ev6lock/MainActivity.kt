@@ -785,9 +785,13 @@ class MainActivity : ComponentActivity() {
                     }
                     OnOffSwitch(arrRemote, { arrRemote = it; p.arrivalRemote = it; p.log("도착 시 원격 보조 ${if (it) "켬" else "끔"}") })
                 }
-                Stepper("'차 바로 옆'으로 보는 거리 (약)", p.arrivalMeters, "m", 1, 10, listOf(1, 2, 3, 4, 5, 8)) {
+                Stepper("'차 바로 옆'으로 보는 거리 (약) — 한 번 더 열기 기준", p.arrivalMeters, "m", 1, 20, listOf(1, 2, 3, 4, 5, 8, 10, 15)) {
                     p.arrivalMeters = it; arrM = it; p.log("설정 저장: 차 바로 옆 거리 약 ${it}m")
                 }
+                Stepper("디지털키가 안 붙었을 때 원격으로 여는 거리 (약)", p.remoteMeters, "m", 3, 40, listOf(10, 15, 20, 25, 30)) {
+                    p.remoteMeters = it; p.log("설정 저장: 원격 열기 거리 약 ${it}m")
+                }
+                Text("디지털키가 아직 안 붙었는데 이 거리 안으로 오면 기다리지 않고 원격으로 열어요 (위 스위치가 켜져 있을 때). '차 바로 옆' 거리는 그 뒤 30초 자동잠금 대비 한 번 더 열기에만 써요.", fontSize = 12.sp, color = Sub)
                 var pw by remember { mutableStateOf(p.prewarm) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 12.dp)) {

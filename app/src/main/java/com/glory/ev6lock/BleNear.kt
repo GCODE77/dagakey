@@ -298,6 +298,16 @@ class BleNearReceiver : BroadcastReceiver() {
             BleNear.lastTraceAt = now; BleNear.traceCount++
             p.log("신호 추적: 지금 ${BleNear.dist(p, best)} · 중간값 ${BleNear.dist(p, sm)} (깨우기 기준 ${if (screenOff) "꺼짐" else "켜짐"} ${BleNear.dist(p, th)})")
         }
+        // ★ 열기가 디지털키 연결만 기다리는 중인데 '원격 열기 거리' 안으로 왔으면 → 기다리지 않고 원격으로도 열기
+        if (KiaAutoService.pendingAction == "unlock" && KiaAutoService.dkOnly && p.arrivalRemote && !p.inCar &&
+            now - p.lastUnlockAt > 3_000 && now - p.lastUnlockAt < 10 * 60_000) {
+            val rth = BleNear.rssiAt(p.remoteMeters.toDouble(), p.bleRef1m)
+            if (sm >= rth || best >= rth + 6) {
+                KiaAutoService.dkOnly = false; KiaAutoService.approachMode = false
+                p.log("원격 열기 거리(약 ${p.remoteMeters}m) 안인데 디지털키가 아직 안 붙음 (${BleNear.dist(p, maxOf(sm, best))}) → 원격으로도 열기")
+                KiaAutoService.instance?.nudge()
+            }
+        }
         // ★ 실측(12-04 06:23): 순간 신호 -69가 들어왔는데 8초 중간값이 기준(-81)을 넘길 때까지 3초 더 기다림 → 순간값이 기준보다 8dB 이상 세면 중간값을 기다리지 않음
         if (sm < th && best < th + 8) return   // 아직 멀다
         val smEff = if (sm < th) best else sm   // 순간값으로 통과한 경우엔 순간값을 기준으로 이후 판단

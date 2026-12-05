@@ -172,7 +172,7 @@ class Prefs(ctx: Context) {
         "leaveRemote", "motionSave", "deepSave", "autoLock", "approach", "autoUnlock", "masterOn", "autoUpdate", "homeSsid",
         "widgetOrder", "bleAddr", "bleRef", "calSamples", "carBt", "carBtName", "idleMin", "deepMin", "suggestMin", "arrivalM",
         "walkSteps", "leaveWatchMin", "brakeCount", "relock", "autoRelock", "doorCheck", "doorStableSec", "refreshWaitSec",
-        "verifyRefreshSec", "verifyTimeoutSec", "offBonusM", "timingOn", "pressMeters", "timingAuto", "timingTargetSec", "alertLock", "alertDelaySec", "retryMax", "schedules", "prewarm", "lockVerify")
+        "verifyRefreshSec", "verifyTimeoutSec", "offBonusM", "timingOn", "pressMeters", "timingAuto", "timingTargetSec", "remoteM", "alertLock", "alertDelaySec", "retryMax", "schedules", "prewarm", "lockVerify")
 
     fun exportCode(): String {
         val sb = StringBuilder()
@@ -240,6 +240,10 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("lockM", 8)
         set(v) = sp.edit().putInt("lockM", v).apply()
     /** 차 바로 옆(약 2m)에 왔는데도 디지털키로 안 열렸으면 원격으로도 열기 */
+    /** 디지털키가 아직 안 붙었을 때 이 거리 안으로 오면 원격으로 열기 */
+    var remoteMeters: Int
+        get() = sp.getInt("remoteM", 20)
+        set(v) = sp.edit().putInt("remoteM", v).apply()
     var arrivalRemote: Boolean
         get() = sp.getBoolean("arrivalRemote", true)
         set(v) = sp.edit().putBoolean("arrivalRemote", v).apply()

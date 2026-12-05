@@ -571,7 +571,7 @@ class KiaAutoService : AccessibilityService() {
             return
         }
         // 원격을 먼저 보낸 열기는 걸어오는 시간을 고려해 오래 기다림
-        val limitMs = if (remoteSent) 100_000 else if (dkOnly) 70_000 else 40_000
+        val limitMs = if (remoteSent) 100_000 else if (dkOnly) 70_000 else if (pendingAction == "lock") 65_000 else 40_000   // 잠금은 25초 뒤 제어탭 확인·원격 잠금 시간까지 포함
         if (arrivalWait && (elapsed > limitMs || elapsed > 55_000)) {   // 디지털키는 붙었는데 도착 거리까지 안 옴 → 실패가 아니라 그냥 열지 않음
             // 건물 안에서 신호만 새어 온 '오감지'로 보고, 30분간은 기준을 8dB 더 엄격하게
             BleNear.strictUntil = System.currentTimeMillis() + 30 * 60_000L
@@ -721,6 +721,16 @@ class KiaAutoService : AccessibilityService() {
                 swipedBack++
                 p.log("버튼줄 2페이지 → 1페이지로 넘김")
                 swipeRow(root)
+            }
+            // ★ 실측(12-05 11:44): 디지털키가 안 붙었고 홈의 원격 버튼이 낡은 값('잠금 해제'만 보임)이라 '잠금'을 못 찾아 3번 시도 끝에 잠금 실패(차는 열린 채 1시간 이상)
+            //   → ① 디지털키 연결을 계속 시도 ② 25초 지나도 안 되면 제어탭으로 가서 최신 문 상태를 읽고 원격으로 잠금
+            if (wantLock && !dkConnected) {
+                tryConnectDk(root)
+                if (!dkOnly && elapsed > 25_000) {
+                    val tab = findExact(root, setOf("제어"), visibleOnly = true)
+                    val nowT = System.currentTimeMillis()
+                    if (tab != null && nowT - lvTabAt > 3_000) { lvTabAt = nowT; clickOrTap(tab); p.log("홈에 '잠금' 버튼이 없음(낡은 상태) → 제어탭에서 문 상태 확인·원격 잠금") }
+                }
             }
             return
         }
