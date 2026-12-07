@@ -141,6 +141,13 @@ class KiaAutoService : AccessibilityService() {
 
     override fun onInterrupt() {}
 
+    /** ★ 실측(12-07 16:48): 잠금 확인 중 디지털키가 끊김 = 방금 누른 디지털키 잠금이 안 먹었을 가능성 → 20초 기다리지 않고 바로 다시(원격) 시도 */
+    fun dkDroppedDuringVerify() {
+        if (!lockVerifying) return
+        val now = System.currentTimeMillis()
+        if (now - lvStart < 20_000L) { lvStart = now - 20_000L; p.log("잠금 확인 중 디지털키가 끊김 → 기다리지 않고 바로 확인·재시도") }
+    }
+
     /** 상태가 바뀐 걸 알리고 바로 다시 판단 */
     fun nudge() { h.removeCallbacks(processRunnable); h.postDelayed(processRunnable, 100) }
 

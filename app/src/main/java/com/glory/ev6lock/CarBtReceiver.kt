@@ -61,6 +61,7 @@ class CarBtReceiver : BroadcastReceiver() {
             p.log("차 디지털키 모듈 연결 ($name)" + if (age < 15_000) " · ${BleNear.dist(p, p.lastRssi)}" else "")
             return
         }
+        android.os.Handler(android.os.Looper.getMainLooper()).post { KiaAutoService.instance?.dkDroppedDuringVerify() }
         // ★ 실측: 주행 중에도 이 모듈이 끊겼다 붙었다 함 → 차 안(오디오 연결)이면 무시
         if (p.inCar) { p.log("차 디지털키 모듈 끊김 — 주행/차 안이라 무시"); return }
         // ★ 실측: 잠근 직후 모듈이 끊기며 '하차'를 다시 기록 → 예비 잠금이 1시간 반복. 최근에 잠갔으면 무시

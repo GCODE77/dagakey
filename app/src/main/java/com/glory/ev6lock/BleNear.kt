@@ -80,6 +80,8 @@ object BleNear {
     fun tuneTiming(p: Prefs, marginSec: Double) {
         if (!p.tuneArmed) return
         p.tuneArmed = false; p.lateArrivalAt = 0
+        // ★ 실측(12-07 16:13): 열린 뒤 2분 넘게 걸려 도착(132초 전으로 측정) → 중간에 멈췄다 온 경우라 학습에 쓰면 거리가 잘못 줄어듦 → 건너뜀
+        if (marginSec > 60) { p.log("⏱ 열기 타이밍: 열린 뒤 ${Math.round(marginSec)}초 만에 도착(중간에 멈춘 듯) — 학습에 쓰지 않음"); return }
         val err = marginSec - p.timingTargetSec
         // ★ 실측(12-01 06:24): 한 번 '너무 일찍'이라고 거리를 12→9m로 줄였더니 다음엔 도착 뒤에야 열림
         //   → 늦으면 크게(+2~8m) 늘리고, 일찍 열린 건 4초 넘게 차이날 때만 최대 2m씩 천천히 줄임. 최소 10m
