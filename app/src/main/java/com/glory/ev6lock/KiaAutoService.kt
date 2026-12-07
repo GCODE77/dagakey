@@ -86,6 +86,13 @@ class KiaAutoService : AccessibilityService() {
     private val userPresent = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             if (deferred) { resumeDeferred(); return }
+            // ★ 미리 켜두기로 띄운 기아 앱이 잠금 화면 뒤에 남아 있다가 지문 해제 직후 튀어나오는 것 방지 → 홈으로 돌려놓음
+            if (prewarmHomePending && i.action == Intent.ACTION_USER_PRESENT) {
+                prewarmHomePending = false
+                if (pendingAction.isBlank() && System.currentTimeMillis() - prewarmAt < 60 * 60_000L) h.postDelayed({
+                    if (pendingAction.isBlank() && kiaRoot() != null) { performGlobalAction(GLOBAL_ACTION_HOME); p.log("잠금 푼 직후 미리 켜둔 기아 앱이 보여서 홈 화면으로 돌려놓음") }
+                }, 700)
+            }
             if (waitingUnlock && (isControl())) {
                 waitingUnlock = false
                 p.log("폰 잠금 해제됨 → ${actionName()} 이어서 진행")
@@ -208,8 +215,14 @@ class KiaAutoService : AccessibilityService() {
         p.lastPrewarmAt = now
         p.log("기아 앱 미리 켜두기 (외출 감지 · 화면은 켜지 않음)")
         h.postDelayed({ prewarmHome() }, 3_500)
+        prewarmHomePending = true; prewarmAt = now
         h.postDelayed({
-            if (pendingAction.isBlank()) { prewarmHome(); performGlobalAction(GLOBAL_ACTION_HOME) }
+            if (pendingAction.isBlank()) {
+                prewarmHome(); performGlobalAction(GLOBAL_ACTION_HOME)
+                // 폰이 잠겨 있으면 '홈 버튼'이 먹지 않아 기아 앱이 잠금 화면 뒤에 남음 → 나중에 지문으로 풀 때 갑자기 기아 앱이 튀어나옴 → 그땐 풀린 직후 홈으로 돌려놓음
+                val km = getSystemService(KeyguardManager::class.java)
+                if (!km.isKeyguardLocked) prewarmHomePending = false
+            }
         }, 10_000)
     }
     private fun prewarmHome() {
@@ -416,6 +429,8 @@ class KiaAutoService : AccessibilityService() {
      * 이제는 포기하지 않고 '폰 화면이 켜지는 순간'(엘리베이터에서 폰 꺼낼 때 등) 이어서 마무리.
      */
     private var deferred = false
+    @Volatile private var prewarmHomePending = false
+    private var prewarmAt = 0L
     private fun deferUntilScreen() {
         if (deferred) return
         deferred = true; launchedAt = 0L; actionStart = 0L; ticking = false
