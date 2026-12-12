@@ -41,6 +41,8 @@ class KiaAutoService : AccessibilityService() {
         /** 접근(자동 열기) 중인지 — 디지털키가 붙어도 도착 타이밍(열기 누르는 거리)까지 기다림 */
         @Volatile var approachMode: Boolean = false
         @Volatile var dkOnly: Boolean = false
+        @Volatile var reqAt = 0L
+        @Volatile var remoteBlockedUntil = 0L   // 기아 앱이 '이전 원격 요청' 창을 띄운 직후엔 이 시각까지 원격으로 바꾸지 않음
 
         /** 백그라운드 경로(자동 잠금/열기): 서비스가 화면을 켜고 기아 앱을 띄움 */
         fun request(action: String, pin: String) {
@@ -50,6 +52,7 @@ class KiaAutoService : AccessibilityService() {
             if (action == "unlock") instance?.stopLeaveWatch()
             instance?.ctrlRetry = 0
             pendingAction = action
+            reqAt = System.currentTimeMillis()
             instance?.kick()
         }
         /** 앱 화면에서 누른 경우: 실행은 호출자가, 처리는 서비스가 */
@@ -165,7 +168,7 @@ class KiaAutoService : AccessibilityService() {
         if (isControl()) ensureTicker()
     }
 
-    private fun done() { pendingAction = ""; lockVerifying = false; lockPressTries = 0;dkOnly = false; approachMode = false; arrivalWait = false; arrivalWaitLogged = false; backCount = 0; relaunch = 0; ctrlRetry = 0; busyCount = 0; busyUntil = 0L; hintCount = 0; lastHint = ""; verifyStart = 0L; doorSeen = null; refreshedAt = 0L; verifyRefreshed = false; actionStart = 0L; ticking = false; waitingUnlock = false; pressed = false; launchedAt = 0L; homeTries = 0; remoteSent = false; backDone = false; deferred = false; diagDone = false; dkTaps = 0; dkTapAt = 0L }
+    private fun done() { if (pendingAction.isNotBlank()) Notifier.clearWorking(applicationContext); pendingAction = ""; lockVerifying = false; lockPressTries = 0;dkOnly = false; approachMode = false; arrivalWait = false; arrivalWaitLogged = false; backCount = 0; relaunch = 0; ctrlRetry = 0; busyCount = 0; busyUntil = 0L; hintCount = 0; lastHint = ""; verifyStart = 0L; doorSeen = null; refreshedAt = 0L; verifyRefreshed = false; actionStart = 0L; ticking = false; waitingUnlock = false; pressed = false; launchedAt = 0L; homeTries = 0; remoteSent = false; backDone = false; deferred = false; diagDone = false; dkTaps = 0; dkTapAt = 0L }
 
     @Suppress("DEPRECATION")
     private fun wakeScreen() {
@@ -189,7 +192,7 @@ class KiaAutoService : AccessibilityService() {
             p.log("폰이 잠겨 있음 → 화면 켜고 잠금 해제 요청 (얼굴/지문)")
             Notifier.askUnlockPhone(applicationContext, actionName())
             h.postDelayed({ if (waitingUnlock) { p.log("폰 잠금 해제 안 됨 — ${actionName()} 취소"); done() } }, 120_000)
-        } else p.log("화면 켜고 기아 앱 실행 → ${actionName()}")
+        } else { p.log("화면 켜고 기아 앱 실행 → ${actionName()}"); if (pendingAction == "lock" || pendingAction == "unlock") Notifier.working(applicationContext, actionName()) }
         try {
             startActivity(Intent(this, WakeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: Exception) {
@@ -433,6 +436,10 @@ class KiaAutoService : AccessibilityService() {
     private var prewarmAt = 0L
     private fun deferUntilScreen() {
         if (deferred) return
+        // ★ 실측(12-11 18:36~19:38): 다가가기 열기가 주머니 속에서 못 끝나자 화면이 켜질 때마다 1시간 동안 되살아남(집에서도) → 요청 5분 뒤엔 포기
+        if (pendingAction == "unlock" && approachMode && System.currentTimeMillis() - reqAt > 5 * 60_000L) {
+            p.log("열기 요청 후 5분 넘음 → 포기 (주머니 속에서 못 끝냄)"); done(); return
+        }
         deferred = true; launchedAt = 0L; actionStart = 0L; ticking = false
         val what = actionName()
         p.log("주머니 속이라 기아 앱이 안 보임 → 폰 화면을 켜면 바로 $what 마무리 (15분간 대기)")
@@ -447,6 +454,11 @@ class KiaAutoService : AccessibilityService() {
     }
     private fun resumeDeferred() {
         if (!deferred || !isControl()) return
+        // ★ 사용자 불편(12-12): 폰 잠금을 풀 때마다 기아 앱이 튀어나옴 → 열기·트렁크는 '지금 차 옆'일 때만 이어서, 아니면 취소
+        if (pendingAction != "lock") {
+            val near = System.currentTimeMillis() - p.lastRssiAt < 30_000 && p.lastRssi >= BleNear.rssiAt(p.remoteMeters.toDouble(), p.bleRef1m)
+            if (!near) { p.log("화면 켜짐 — 차 근처가 아니라 미뤄둔 ${actionName()} 취소 (기아 앱 안 띄움)"); done(); return }
+        }
         deferred = false
         p.log("화면 켜짐 → ${actionName()} 이어서 진행")
         pressed = false; homeTries = 0; backDone = false; remoteSent = false
@@ -533,13 +545,16 @@ class KiaAutoService : AccessibilityService() {
         busyCount++
         val act = pendingAction
         if (busyCount > 5) { p.log("기아 원격 요청이 계속 처리 중 — ${actionName()} 포기"); failFinal(act); return }
-        val waitMs = if (busyCount == 1) 8_000L else 12_000L
+        // ★ 실측(12-10 06:26): 열기 때 이 창이 뜨면 8초 동안 모든 동작(디지털키 연결 포함)이 멈춰 옆에 가서야 열림
+        //   → 열기는 원격이 필요 없으니 창만 닫고 1.5초 뒤 바로 디지털키 연결 계속
+        val waitMs = if (act == "unlock") 1_500L else if (busyCount == 1) 8_000L else 12_000L
         p.log("기아: 이전 원격 요청이 아직 처리 중 → 창 닫고 ${waitMs / 1000}초 뒤 다시 ($busyCount/5)")
         // 창 안의 '닫기'만 누름: 화면에 글자가 거의 없을 때만(제어탭의 '창문 닫기' 타일과 헷갈리지 않게)
         val vis = collectVisibleText(root).distinct()
         if (vis.size <= 6) findExact(root, setOf("닫기"), visibleOnly = true)?.let { clickOrTap(it) }
         busyUntil = now + waitMs
         // ★ 실측(11-25 21:18): 기아 앱이 시작하자마자 이 창을 띄움(앱 쪽에 끝나지 않은 원격 요청이 남은 상태) → 열기는 이후 원격을 더 보내지 말고 디지털키만 기다림
+        if (act == "unlock") remoteBlockedUntil = now + 25_000L
         if (act == "unlock" && !dkOnly) { dkOnly = true; p.log("열기는 이후 원격을 보내지 않고 디지털키만 사용") }
         actionStart = if (actionStart == 0L) 0L else actionStart + waitMs   // 기다린 시간만큼 전체 제한 시간도 늘림
         pressed = false; verifyStart = 0L
@@ -643,6 +658,9 @@ class KiaAutoService : AccessibilityService() {
             val (st, btn) = door
             val nowMs = System.currentTimeMillis()
             // ★ 제어탭은 '아래로 당겨야' 새로고침됨 → 처음 보이면 먼저 당겨서 최신 상태로 (오래된 값에 속지 않기)
+            //   ★ 실측(12-09 07:33·20:03): 열기 때 새로고침을 하면 곧바로 "이전 원격 요청이 완료되지 않았습니다" 창이 떠서 8초 넘게 지연
+            //     → 열기는 문 상태를 안 보고 바로 홈으로 가서 디지털키부터 연결 (이미 열려 있어도 무해)
+            if (!wantLock) { goHome(root); return }
             if (refreshedAt == 0L) {
                 refreshedAt = nowMs; doorSeen = null
                 p.log("제어탭 새로고침 (아래로 당김) — 최신 문 상태 확인")
@@ -890,6 +908,15 @@ class KiaAutoService : AccessibilityService() {
             if (pendingAction == "trunk") {
                 Notifier.info(applicationContext, if (started) "트렁크 열기/닫기 요청했습니다" else "트렁크 누르기 실패 — 기록을 확인해 주세요")
                 done()
+                // ★ 트렁크만 쓰고 타지 않고 떠나도 잠기도록: 45초 뒤에도 안 탔으면 '멀어지면 잠금' 감시 시작
+                h.postDelayed({
+                    if (!p.inCar) {
+                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+                            val s = Steps.current(applicationContext); if (s != null) p.stepsAtPark = s
+                            h.post { startLeaveWatch() }
+                        }
+                    }
+                }, 45_000L)
             }
         }, 7000)
     }
@@ -943,7 +970,8 @@ class KiaAutoService : AccessibilityService() {
         if (p.braked) { p.log("자동 동작 잠시 멈춤 중 — 멀어짐 감시 생략"); return }
         // ★ 실측: 이미 잠근 뒤 디지털키 모듈이 끊기면서 감시가 또 시작 → 1시간 뒤 차로 '다가가는' 걸음을
         //   '멀어짐'으로 보고 잠가버림. 최근 15분 안에 잠갔으면 시작하지 않음.
-        if (System.currentTimeMillis() - p.lastLockAt < 15 * 60_000) { p.log("이미 잠금 완료 — 멀어짐 감시 생략"); return }
+        // (그 뒤 다시 열었다면 — 잠깐 나갔다 돌아온 경우 — 잠금 감시를 해야 함)
+        if (System.currentTimeMillis() - p.lastLockAt < 15 * 60_000 && p.lastLockAt > maxOf(p.lastUnlockAt, p.lastDkUnlockAt)) { p.log("이미 잠금 완료 — 멀어짐 감시 생략"); return }
         leaveWatching = true
         val startAt = System.currentTimeMillis()
         p.log("하차 감지 → 걸어서 ${p.lockMeters}m 이상 멀어지면 바로 잠금 (실시간 감시)")
@@ -999,7 +1027,40 @@ class KiaAutoService : AccessibilityService() {
         }
         h.postDelayed(loop, 3000)
     }
+
+    /**
+     * ★ 사용자 요청(12-11): 기아 앱·키로 직접 열었거나 트렁크를 수동으로 열고 그냥 떠나도 잠기게.
+     * 차 바로 옆(약 6m 안)에 있다가 → 걸어서 잠금 거리 밖으로 멀어지면 잠금 (이미 잠겨 있으면 기아 앱이 '잠겨 있음'으로 끝냄)
+     */
+    private var nearSeenAt = 0L
+    fun checkWalkAway(sm: Int) {
+        if (!p.masterOn || !p.autoLock || p.inCar || p.braked) return
+        val now = System.currentTimeMillis()
+        // 방금 잠근 직후(1분)의 '차 옆' 신호는 멀어지는 중이라 무시 — 그 뒤 다시 다가와 머문 경우만 인정
+        if (sm >= BleNear.rssiAt(6.0, p.bleRef1m)) { if (now - p.lastLockAt > 60_000L) nearSeenAt = now; return }
+        if (nearSeenAt == 0L) return
+        if (now - nearSeenAt > 15 * 60_000L) { nearSeenAt = 0L; return }
+        if (now - nearSeenAt < 20_000L) return
+        if (p.lastLockAt >= nearSeenAt) { nearSeenAt = 0L; return }
+        if (leaveWatching || pendingAction.isNotBlank() || now < p.lockHoldUntil) return
+        if (Schedule.blocked(p, Schedule.LOCK)) return
+        if (!BleNear.farForLock(p).first) return
+        val recent = PowerSaver.stepsInLast(30_000)
+        if (recent in 0 until minOf(p.walkSteps, p.stepThreshold)) return
+        nearSeenAt = 0L
+        p.log("차 가까이 있다가 걸어서 멀어짐 (${BleNear.dist(p, sm)}) — 직접 열었을 수도 있어서 잠금 확인")
+        dkOnly = !p.leaveRemote
+        request("lock", pin)
+    }
     fun stopLeaveWatch() { leaveWatching = false }
+
+    /** 알림의 '닫기': 지금 하던 자동 동작(대기 중 포함) 취소 + 기아 앱이 떠 있으면 홈으로 */
+    fun userStop(why: String) {
+        val had = pendingAction.isNotBlank()
+        if (had) { p.log("$why → ${actionName()} 취소"); h.removeCallbacks(controlTick); done() }
+        stopLeaveWatch()
+        if (kiaRoot() != null) performGlobalAction(GLOBAL_ACTION_HOME)
+    }
 
     /** ★ 실측(11-25 20:27 탑승 → 20:29 대기 중이던 '열기'가 되살아나 주행 중 실행됨) → 탑승하면 대기 중이던 자동 잠금/열기는 취소 */
     fun cancelPending(why: String) {

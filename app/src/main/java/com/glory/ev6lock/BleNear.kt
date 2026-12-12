@@ -1,5 +1,6 @@
 package com.glory.ev6lock
 
+import kotlinx.coroutines.launch
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.bluetooth.BluetoothManager
@@ -38,6 +39,8 @@ object BleNear {
     @Volatile var lastSchedLogAt = 0L
     @Volatile var lastTraceAt = 0L
     @Volatile var traceCount = 0
+    @Volatile var dwellStart = 0L      // 차 옆에 머물기 시작한 시각
+    @Volatile var dwellDoneAt = 0L
     @Volatile var strictUntil = 0L   // 오감지 직후엔 이 시각까지 '다가옴' 기준을 더 엄격하게
     @Synchronized private fun addSample(rssi: Int) {
         val now = System.currentTimeMillis()
@@ -265,6 +268,7 @@ class BleNearReceiver : BroadcastReceiver() {
         val now = System.currentTimeMillis()
         BleNear.remember(p, best)                 // 신호 기록 (거리 표시·잠금 거리 확인·평활화)
         if (!p.masterOn) { BleNear.stop(ctx); return }
+        KiaAutoService.instance?.checkWalkAway(BleNear.smooth(8_000) ?: best)
         if (!p.approachUnlock) return             // '다가가면 열기' 꺼짐 (이 검색은 잠금 거리 확인용으로만 씀)
         // 시간 설정: 쉬는 시간이거나 동작 시간 밖이면 다가가도 열지 않음
         if (Schedule.blocked(p, Schedule.OPEN)) {
@@ -272,12 +276,29 @@ class BleNearReceiver : BroadcastReceiver() {
             return
         }
 
+        // ★ 사용자 요청(12-12): 잠깐 다녀와서 잠겼는데 안 열릴 때 → 차 옆(약 5m)에 설정한 초만큼 머물면 열기
+        //   마지막으로 잠근 뒤 디지털키로 연 적이 없을 때만(= 잠겨 있을 때) → 열려 있으면 다시 하지 않음
+        if (p.dwellSec > 0 && !p.inCar && !p.braked && KiaAutoService.pendingAction.isBlank() &&
+            p.lastLockAt > p.lastDkUnlockAt && now - p.lastLockAt > 20_000 && now - BleNear.dwellDoneAt > 120_000) {
+            val nearNow = BleNear.smooth(3_000) ?: best
+            if (nearNow >= BleNear.rssiAt(5.0, p.bleRef1m)) {
+                if (BleNear.dwellStart == 0L) BleNear.dwellStart = now
+                else if (now - BleNear.dwellStart >= p.dwellSec * 1000L) {
+                    BleNear.dwellStart = 0L; BleNear.dwellDoneAt = now
+                    p.log("차 옆(${BleNear.dist(p, nearNow)})에 ${p.dwellSec}초 머묾 · 마지막 상태 잠김 → 열기")
+                    KiaAutoService.approachMode = false; KiaAutoService.dkOnly = !p.arrivalRemote
+                    Jobs.unlockNow(ctx); return
+                }
+            } else BleNear.dwellStart = 0L
+        } else BleNear.dwellStart = 0L
+
         // ★ 실측: 같은 초에 -93 → -72로 튐 → 1회 값이 아니라 최근 8초 값들의 '중간값'으로 판단
         val sm = BleNear.smooth(8_000) ?: best
         // ★ 화면이 꺼져 있으면 안드로이드가 블루투스 검색을 느리게 돌려 신호를 늦게 받음(도착해서야 열림)
         //   → 화면 꺼짐일 땐 열기 거리를 설정값만큼 더 늘려서 더 일찍 시작
         val screenOff = !(ctx.getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: true)
-        val th0 = if (screenOff) BleNear.rssiAt((p.unlockMeters + p.offBonusM).toDouble(), p.bleRef1m) else p.bleRssi
+        // ★ 실측(12-10 06:26): 화면 켜짐 기준(43m)이 높아 차 신호가 -86에서 들려도 6초 뒤에야 감지 → 화면 켜짐도 꺼짐과 같은 거리로 일찍 감지
+        val th0 = BleNear.rssiAt((p.unlockMeters + p.offBonusM).toDouble(), p.bleRef1m)
         val th = if (now < BleNear.strictUntil) th0 + 8 else th0
 
         // '멀리 갔었음' 판단: 감시가 켜진 상태에서 60초 넘게 신호가 안 들렸거나, 중간값이 아주 약하면(약 25m+)
@@ -302,7 +323,7 @@ class BleNearReceiver : BroadcastReceiver() {
         }
         // ★ 열기가 디지털키 연결만 기다리는 중인데 '원격 열기 거리' 안으로 왔으면 → 기다리지 않고 원격으로도 열기
         if (KiaAutoService.pendingAction == "unlock" && KiaAutoService.dkOnly && p.arrivalRemote && !p.inCar &&
-            now - p.lastUnlockAt > 3_000 && now - p.lastUnlockAt < 10 * 60_000) {
+            now - p.lastUnlockAt > 3_000 && now - p.lastUnlockAt < 10 * 60_000 && now > KiaAutoService.remoteBlockedUntil) {
             val rth = BleNear.rssiAt(p.remoteMeters.toDouble(), p.bleRef1m)
             if (sm >= rth || best >= rth + 6) {
                 KiaAutoService.dkOnly = false; KiaAutoService.approachMode = false
@@ -351,9 +372,19 @@ class BleNearReceiver : BroadcastReceiver() {
                     if (dkDone) "30초 자동잠금 대비 디지털키로 다시 열기"
                     else if (remote) "디지털키로 아직 못 열어서 원격으로도 열기" else "다시 열기")
                 BleNear.stop(ctx)
+                // ★ 실측(12-11): 열어 놓고 안 타고(트렁크만 쓰고 등) 그냥 떠나면 잠그는 신호(차 오디오 끊김)가 없어 열린 채 남음
+                //   → 도착 45초 뒤에도 안 탔으면 '멀어지면 잠금' 감시 시작
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    if (!p.inCar) {
+                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+                            val s = Steps.current(ctx); if (s != null) p.stepsAtPark = s
+                            android.os.Handler(android.os.Looper.getMainLooper()).post { KiaAutoService.instance?.startLeaveWatch() }
+                        }
+                    }
+                }, 45_000L)
                 if (KiaAutoService.pendingAction != "unlock") { KiaAutoService.dkOnly = !remote; Jobs.unlockNow(ctx) }
                 // ★ 도착했는데 앞선 '열기'가 아직 디지털키 연결만 기다리는 중 → 원격 허용으로 바꿔 바로 원격 열기를 보냄 (예전엔 그냥 무시되어 옆에서 기다림)
-                else if (remote && KiaAutoService.dkOnly) { KiaAutoService.dkOnly = false; p.log("도착했는데 디지털키가 아직 안 붙음 → 대기 중인 열기를 원격으로도 보냄"); KiaAutoService.instance?.nudge() }
+                else if (remote && KiaAutoService.dkOnly && now > KiaAutoService.remoteBlockedUntil) { KiaAutoService.dkOnly = false; p.log("도착했는데 디지털키가 아직 안 붙음 → 대기 중인 열기를 원격으로도 보냄"); KiaAutoService.instance?.nudge() }
             }
             return
         }

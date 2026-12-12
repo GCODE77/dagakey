@@ -172,7 +172,7 @@ class Prefs(ctx: Context) {
         "leaveRemote", "motionSave", "deepSave", "autoLock", "approach", "autoUnlock", "masterOn", "autoUpdate", "homeSsid",
         "widgetOrder", "bleAddr", "bleRef", "calSamples", "carBt", "carBtName", "idleMin", "deepMin", "suggestMin", "arrivalM",
         "walkSteps", "leaveWatchMin", "brakeCount", "relock", "autoRelock", "doorCheck", "doorStableSec", "refreshWaitSec",
-        "verifyRefreshSec", "verifyTimeoutSec", "offBonusM", "timingOn", "pressMeters", "timingAuto", "timingTargetSec", "remoteM", "alertLock", "alertDelaySec", "retryMax", "schedules", "prewarm", "lockVerify")
+        "verifyRefreshSec", "verifyTimeoutSec", "offBonusM", "timingOn", "pressMeters", "timingAuto", "timingTargetSec", "remoteM", "alertLock", "alertDelaySec", "retryMax", "schedules", "prewarm", "lockVerify", "pauseMin", "dwellSec")
 
     fun exportCode(): String {
         val sb = StringBuilder()
@@ -420,7 +420,20 @@ class Prefs(ctx: Context) {
         if (l.size > brakeCount) { brakeUntil = now + 30 * 60_000; autoHist = ""; return true }
         return false
     }
-    val braked get() = System.currentTimeMillis() < brakeUntil
+    val braked get() = System.currentTimeMillis() < maxOf(brakeUntil, pausedUntil)
+    /** 사용자가 누른 일시정지: 이 시각까지 자동 동작 쉼 */
+    var pausedUntil: Long
+        get() = sp.getLong("pausedUntil", 0)
+        set(v) = sp.edit().putLong("pausedUntil", v).apply()
+    val paused get() = System.currentTimeMillis() < pausedUntil
+    /** 일시정지 버튼 한 번에 쉬는 시간(분) */
+    var pauseMin: Int
+        get() = sp.getInt("pauseMin", 30)
+        set(v) = sp.edit().putInt("pauseMin", v).apply()
+    /** 차 옆(약 5m)에 이 초만큼 머물면 열기 (마지막 상태가 잠김일 때만, 0=끔) */
+    var dwellSec: Int
+        get() = sp.getInt("dwellSec", 5)
+        set(v) = sp.edit().putInt("dwellSec", v).apply()
 
     /** 접근 시 열기 */
     var approachUnlock: Boolean

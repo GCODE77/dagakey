@@ -89,7 +89,9 @@ object Notifier {
 
     /** 폰이 잠겨 있어 기아 앱을 못 띄울 때: 잠금만 풀면 바로 이어서 처리 */
     fun askUnlockPhone(ctx: Context, what: String) = nm(ctx).notify(
-        4, base(ctx, "폰 잠금을 풀면 바로 $what 합니다 (지문/얼굴)")
+        4, base(ctx, "폰 잠금을 풀면 바로 $what 합니다 (지문/얼굴) · 원치 않으면 '닫기'")
+            .addAction(Notification.Action.Builder(null, "닫기", action(ctx, "STOP", 14)).build())
+            .addAction(Notification.Action.Builder(null, "${Prefs(ctx).pauseMin}분 멈춤", action(ctx, "PAUSE", 15)).build())
             .setContentTitle("다가키 — $what 대기 중")
             .setContentIntent(PendingIntent.getActivity(ctx, 43,
                 Intent(ctx, WakeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -145,7 +147,7 @@ object Notifier {
     fun persistent(ctx: Context) = nm(ctx).notify(
         3, Notification.Builder(ctx, CH_LOW)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
-            .setContentTitle(if (Prefs(ctx).masterOn) "다가키 · 자동 켜짐" else "다가키 · 자동 꺼짐")
+            .setContentTitle(Prefs(ctx).let { pp -> if (!pp.masterOn) "다가키 · 자동 꺼짐" else if (pp.paused) "다가키 · ⏸ ${java.text.SimpleDateFormat("HH:mm").format(java.util.Date(pp.pausedUntil))}까지 멈춤" else "다가키 · 자동 켜짐" })
             .setContentText("차 근처에서 눌러 디지털키로 제어 · 누르면 앱 열기")
             .setContentIntent(openApp(ctx))
             .setOngoing(true)
@@ -155,6 +157,31 @@ object Notifier {
             .addAction(Notification.Action.Builder(null, "트렁크", action(ctx, "TRUNK", 13)).build())
             .build()
     )
+
+    /** 자동 동작 중 알림: [닫기] 이번 동작 취소(다시 안 뜸) · [N분 멈춤] 일시정지 */
+    fun working(ctx: Context, what: String) {
+        val p = Prefs(ctx)
+        nm(ctx).notify(4, base(ctx, "다가키가 기아 앱으로 $what 하는 중", CH_Q)
+            .setContentTitle("다가키 — $what 중")
+            .setTimeoutAfter(90_000)
+            .addAction(Notification.Action.Builder(null, "닫기", action(ctx, "STOP", 14)).build())
+            .addAction(Notification.Action.Builder(null, "${p.pauseMin}분 멈춤", action(ctx, "PAUSE", 15)).build())
+            .build())
+    }
+    fun clearWorking(ctx: Context) = nm(ctx).cancel(4)
+
+    /** 일시정지: 설정한 분만큼 자동 잠금·열기 쉼 */
+    fun pauseNow(ctx: Context) {
+        val p = Prefs(ctx)
+        p.pausedUntil = System.currentTimeMillis() + p.pauseMin * 60_000L
+        p.log("⏸ ${p.pauseMin}분 일시정지 (자동 잠금·열기 쉼)")
+        KiaAutoService.instance?.userStop("일시정지")
+        Jobs.cancelLock(ctx); clearWorking(ctx); persistent(ctx); DagaWidget.refresh(ctx, null)
+    }
+    fun resumeNow(ctx: Context) {
+        val p = Prefs(ctx); p.pausedUntil = 0; p.brakeUntil = 0
+        p.log("▶ 일시정지 해제"); persistent(ctx); DagaWidget.refresh(ctx, null)
+    }
 
     fun cancelAll(ctx: Context) {
         val m = ctx.getSystemService(NotificationManager::class.java)
@@ -167,6 +194,9 @@ class ActionReceiver : BroadcastReceiver() {
         val p = Prefs(ctx)
         when (i.action) {
             "LOCK" -> { p.log("[위젯/알림] 잠금 누름"); DagaWidget.tapped(ctx, "잠금"); Jobs.scheduleLock(ctx, 0, force = true) }
+            "STOP" -> { KiaAutoService.instance?.userStop("알림에서 닫기"); Notifier.clearWorking(ctx) }
+            "PAUSE" -> Notifier.pauseNow(ctx)
+            "RESUME" -> Notifier.resumeNow(ctx)
             "CANCEL" -> { Jobs.cancelLock(ctx); p.log("자동 잠금 취소") }
             "UNLOCK" -> { p.log("[위젯/알림] 열기 누름"); DagaWidget.tapped(ctx, "열기"); Jobs.unlockNow(ctx) }
             "TRUNK" -> {

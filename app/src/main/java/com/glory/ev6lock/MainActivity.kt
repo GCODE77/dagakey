@@ -285,6 +285,7 @@ class MainActivity : ComponentActivity() {
             }
             val (heroTitle, heroSub, heroColor) = when {
                 !master -> Triple("자동 꺼짐", "자동 잠금·열기를 쉬는 중 · 버튼·위젯은 동작해요", Sub)
+                p.paused -> Triple("일시정지 중", "${java.text.SimpleDateFormat("HH:mm").format(java.util.Date(p.pausedUntil))}까지 자동 잠금·열기를 쉬어요", Red)
                 braked -> Triple("잠시 멈춤", "자동 동작이 반복돼 30분간 쉬어요", Red)
                 accConnecting -> Triple("접근성 연결 중…", "잠시만 기다려 주세요", Blue)
                 accStuck -> Triple("접근성이 멈췄어요", "껐다가 다시 켜면 돌아와요 (아래 빨간 항목)", Red)
@@ -306,6 +307,16 @@ class MainActivity : ComponentActivity() {
                         if (it) p.brakeUntil = 0
                         p.log(if (it) "다가키 자동 켜짐" else "다가키 자동 꺼짐 (수동 버튼·위젯만 동작)")
                         applyAuto(); tick++
+                    }
+                    if (master) {
+                        val pausedNow = p.paused || braked
+                        Button(onClick = {
+                            if (pausedNow) Notifier.resumeNow(this@MainActivity) else Notifier.pauseNow(this@MainActivity)
+                            tick++
+                        }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = if (pausedNow) Green.copy(alpha = 0.25f) else Card2, contentColor = Txt)) {
+                            Text(if (pausedNow) "▶ 지금 다시 켜기" else "⏸ ${p.pauseMin}분 일시정지", fontWeight = FontWeight.SemiBold)
+                        }
                     }
                     AutoRow(R.drawable.ic_btn_unlock, Blue.copy(alpha = 0.25f), "다가가면 열기",
                         if (approachOn) "약 ${uM}m에서 준비하고${if (p.timingOn) " → 약 ${p.pressMeters}m에서" else ""} 자동으로 열어요" else "다가가도 자동으로 열지 않아요",
@@ -754,7 +765,7 @@ class MainActivity : ComponentActivity() {
                     Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(5.dp)).background(Card2)) {
                         Box(Modifier.fillMaxWidth((m.toFloat() / maxM).coerceIn(0.03f, 1f)).fillMaxHeight().clip(RoundedCornerShape(5.dp)).background(c))
                     }
-                    Text(label, fontSize = 12.sp, color = Txt, modifier = Modifier.padding(start = 10.dp).width(116.dp))
+                    Text(label, fontSize = 12.sp, color = Txt, modifier = Modifier.padding(start = 10.dp).width(126.dp))
                 }
             }
         }
@@ -777,7 +788,7 @@ class MainActivity : ComponentActivity() {
             var arrM by remember { mutableStateOf(p.arrivalMeters) }
             var arrRemote by remember { mutableStateOf(p.arrivalRemote) }
             var stepsNow by remember { mutableStateOf(p.stepThreshold) }
-            Section("다가가면 열기", "준비 ${metersNow}m → 열기 ${pressNow}m" + (if (arrRemote) " · 원격 ${remoteNow}m" else ""), open0 = true,
+            Section("다가가면 열기", "앱 ${metersNow + p.offBonusM}m → 열기 ${pressNow}m" + (if (arrRemote) " · 원격 ${remoteNow}m" else ""), open0 = true,
                 icon = R.drawable.ic_btn_unlock, iconBg = Blue.copy(alpha = 0.22f)) {
                 val (nowTxt, nowColor) = remember(live) {
                     val age = (System.currentTimeMillis() - p.lastRssiAt) / 1000
@@ -789,25 +800,37 @@ class MainActivity : ComponentActivity() {
                 }
                 Text(nowTxt, fontSize = 14.sp, color = nowColor, fontWeight = FontWeight.SemiBold)
                 SubCard {
+                    val startM = metersNow + p.offBonusM
                     DistanceMap(listOfNotNull(
-                        Triple("준비 시작", metersNow, Blue),
-                        Triple("문 열기 (디지털키)", pressNow, Green),
-                        if (arrRemote) Triple("원격 열기 (늦을 때)", remoteNow, Color(0xFFFFB547)) else null,
+                        Triple("① 기아 앱 켜기", startM, Blue),
+                        Triple("② 디지털키로 열기", pressNow, Green),
+                        if (arrRemote) Triple("③ 안 붙으면 원격", remoteNow, Color(0xFFFFB547)) else null,
+                        Triple("④ 도착·한 번 더", arrM, Sub),
                     ))
-                    Hint("① 준비 시작 거리에서 기아 앱을 켜고 디지털키 연결을 시작해요 (아직 안 열어요)\n" +
-                        "② 문 열기 거리에 오면 디지털키로 열어요\n" +
-                        "③ 그때까지 디지털키가 안 붙으면 원격 열기 거리에서 원격으로 열어요\n" +
+                    Hint("걸어서 차에 다가올 때 이렇게 움직여요:\n" +
+                        "① 약 ${startM}m — 기아 앱을 켜고 디지털키 연결을 시작 (아직 안 열어요)\n" +
+                        "② 약 ${pressNow}m — 디지털키가 붙어 있으면 바로 열어요\n" +
+                        (if (arrRemote) "③ 약 ${remoteNow}m — 그때까지 디지털키가 안 붙었으면 원격으로 열어요\n" else "") +
+                        "④ 약 ${arrM}m — 차 옆에 도착하면 한 번 더 열어요 (30초 자동 잠금 대비)\n" +
                         "※ 거리는 신호 세기로 잰 '대략'이에요. 차 뒤쪽은 실제보다 멀게 나와요.")
+                    Hint("💡 기아 앱을 더 일찍 켜려면 ① 거리를 늘리세요 (지금 설정 ${metersNow}m + 화면 꺼짐 추가 ${p.offBonusM}m)")
                 }
                 SubCard("기본") {
-                    Stepper("① 준비 시작 거리", p.unlockMeters, "m", 2, 80, listOf(20, 30, 40, 50, 60, 70)) {
+                    Stepper("① 기아 앱 켜는 거리 (클수록 일찍 켜져요)", p.unlockMeters, "m", 2, 80, listOf(20, 30, 40, 50, 60, 70)) {
                         p.unlockMeters = it; metersNow = it; p.log("설정 저장: 준비 시작 거리 약 ${it}m")
                     }
-                    Stepper("② 문 여는 거리", p.pressMeters, "m", 5, 40, listOf(10, 15, 20, 25, 30, 35)) {
+                    Stepper("② 디지털키로 여는 거리", p.pressMeters, "m", 5, 40, listOf(10, 15, 20, 25, 30, 35)) {
                         p.pressMeters = it; pressNow = it; p.log("설정 저장: 문 여는 거리 약 ${it}m")
                     }
-                    ToggleRow("③ 늦으면 원격으로 열기", "켬(권장): 디지털키가 안 붙어도 옆에서 기다리지 않게 해요", arrRemote) {
+                    ToggleRow("③ 디지털키가 늦으면 원격으로 열기", "켬(권장): 디지털키가 안 붙어도 옆에서 기다리지 않게 해요", arrRemote) {
                         arrRemote = it; p.arrivalRemote = it; p.log("디지털키 늦을 때 원격 열기 ${if (it) "켬" else "끔"}")
+                    }
+                    Stepper("④ 차 옆(약 5m)에 머물면 열기 — 초 (0=끔)", p.dwellSec, "초", 0, 30, listOf(0, 3, 5, 8, 10, 15)) {
+                        p.dwellSec = it; p.log("설정 저장: 차 옆에 ${it}초 머물면 열기")
+                    }
+                    Hint("잠깐 다녀왔는데 잠겨서 안 열릴 때를 위한 기능이에요. 마지막에 잠갔던 경우에만 열고, 이미 열었으면 다시 하지 않아요.")
+                    Stepper("⏸ 일시정지 버튼 시간", p.pauseMin, "분", 5, 240, listOf(10, 30, 60, 120, 180)) {
+                        p.pauseMin = it; p.log("설정 저장: 일시정지 ${it}분"); Notifier.persistent(ctx)
                     }
                     if (arrRemote) Stepper("③ 원격 열기 거리", p.remoteMeters, "m", 3, 40, listOf(10, 15, 20, 25, 30)) {
                         p.remoteMeters = it; remoteNow = it; p.log("설정 저장: 원격 열기 거리 약 ${it}m")
