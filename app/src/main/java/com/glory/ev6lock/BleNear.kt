@@ -41,6 +41,17 @@ object BleNear {
     @Volatile var traceCount = 0
     @Volatile var dwellStart = 0L      // 차 옆에 머물기 시작한 시각
     @Volatile var dwellDoneAt = 0L
+    @Volatile var dwellLockAt = 0L     // '머물면 열기'를 이미 실행한 '마지막 잠금 시각' — 같은 잠금에 대해 한 번만
+    @Volatile var lastFarAt = 0L       // 마지막으로 차에서 멀리(약 12m+) 있던 시각 — 걸어서 다가온 건지(차 안에 계속 앉아 있는 게 아닌지) 구분
+
+    /**
+     * ★ 사용자 불편(12-13): 시동을 안 걸고 차 안에 앉아 있으면 오디오 연결(inCar)이 안 잡혀서 기아 앱이 계속 뜨고 새로고침함
+     *   → 차 신호가 아주 세게(약 4m 안) 계속 들리면 '차 안/차 바로 옆'으로 보고 자동 잠금·알림 잠금을 하지 않음
+     */
+    fun nearCarNow(p: Prefs): Boolean {
+        val s = smooth(10_000) ?: return false
+        return s >= rssiAt(p.carNearM.toDouble(), p.bleRef1m)
+    }
     @Volatile var strictUntil = 0L   // 오감지 직후엔 이 시각까지 '다가옴' 기준을 더 엄격하게
     @Synchronized private fun addSample(rssi: Int) {
         val now = System.currentTimeMillis()
@@ -278,13 +289,18 @@ class BleNearReceiver : BroadcastReceiver() {
 
         // ★ 사용자 요청(12-12): 잠깐 다녀와서 잠겼는데 안 열릴 때 → 차 옆(약 5m)에 설정한 초만큼 머물면 열기
         //   마지막으로 잠근 뒤 디지털키로 연 적이 없을 때만(= 잠겨 있을 때) → 열려 있으면 다시 하지 않음
-        if (p.dwellSec > 0 && !p.inCar && !p.braked && KiaAutoService.pendingAction.isBlank() &&
-            p.lastLockAt > p.lastDkUnlockAt && now - p.lastLockAt > 20_000 && now - BleNear.dwellDoneAt > 120_000) {
+        //   ★ 12-13: 시동 안 걸고 차 안에 앉아 있으면 이게 2분마다 반복돼 기아 앱이 계속 떴음
+        //     → ① 같은 잠금에 대해 한 번만 ② 최근 5분 안에 멀리서 걸어서 다가온 경우만 (계속 앉아 있는 건 제외) ③ 집 와이파이면 안 함
+        val s8 = BleNear.smooth(8_000) ?: best
+        if (s8 < BleNear.rssiAt(12.0, p.bleRef1m)) BleNear.lastFarAt = now
+        if (p.dwellSec > 0 && !p.inCar && !p.atHome && !p.braked && KiaAutoService.pendingAction.isBlank() &&
+            p.lastLockAt > p.lastDkUnlockAt && now - p.lastLockAt > 20_000 && BleNear.dwellLockAt != p.lastLockAt &&
+            now - BleNear.lastFarAt < 5 * 60_000L) {
             val nearNow = BleNear.smooth(3_000) ?: best
             if (nearNow >= BleNear.rssiAt(5.0, p.bleRef1m)) {
                 if (BleNear.dwellStart == 0L) BleNear.dwellStart = now
                 else if (now - BleNear.dwellStart >= p.dwellSec * 1000L) {
-                    BleNear.dwellStart = 0L; BleNear.dwellDoneAt = now
+                    BleNear.dwellStart = 0L; BleNear.dwellDoneAt = now; BleNear.dwellLockAt = p.lastLockAt
                     p.log("차 옆(${BleNear.dist(p, nearNow)})에 ${p.dwellSec}초 머묾 · 마지막 상태 잠김 → 열기")
                     KiaAutoService.approachMode = false; KiaAutoService.dkOnly = !p.arrivalRemote
                     Jobs.unlockNow(ctx); return
@@ -404,7 +420,7 @@ class BleNearReceiver : BroadcastReceiver() {
         // ① 첫 감지: 설정 거리 안으로 걸어서 다가옴 → 열기 시작
         p.log("차 신호 감지 (${BleNear.dist(p, sm)}${if (rise < 99) ", 멀어진 뒤 최저 대비 +${rise}dB" else ""}) · 걷는 중 → 차에 다가옴, 열기 시작")
         if (p.noteAutoAndCheckBrake()) {
-            p.log("⚠ 30분 안에 자동 동작이 너무 많음 → 30분간 자동 잠금·열기 멈춤 (오작동 방지)")
+            p.log("⚠ 30분 안에 자동 동작이 너무 많음 → ${p.brakeMin}분간 자동 잠금·열기 멈춤 (오작동 방지)")
             Notifier.info(ctx, "자동 잠금·열기가 반복돼서 30분간 멈췄어요")
             return
         }

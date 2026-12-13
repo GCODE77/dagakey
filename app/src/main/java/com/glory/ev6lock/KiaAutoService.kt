@@ -79,15 +79,19 @@ class KiaAutoService : AccessibilityService() {
         override fun run() {
             if (isControl()) {
                 process()
-                if (isControl()) h.postDelayed(this, 1500) else ticking = false
+                if (isControl()) h.postDelayed(this, 1000) else ticking = false
             } else ticking = false
         }
     }
-    private fun ensureTicker() { if (!ticking) { ticking = true; h.postDelayed(controlTick, 1500) } }
+    private fun ensureTicker() { if (!ticking) { ticking = true; h.postDelayed(controlTick, 1000) } }
 
     /** 사용자가 폰 잠금을 푸는 순간 → 미뤄둔 동작 이어서 */
     private val userPresent = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
+            // ★ 사용자 요청(12-13): 집 와이파이 연결 중엔 폰 잠금을 풀어도 기아 앱을 띄우지 않음 (미뤄둔 동작은 취소)
+            if (p.atHome && (deferred || waitingUnlock) && isControl()) {
+                p.log("집 와이파이 연결 중 → 폰 잠금을 풀어도 기아 앱 안 띄움, 미뤄둔 ${actionName()} 취소"); done(); return
+            }
             if (deferred) { resumeDeferred(); return }
             // ★ 미리 켜두기로 띄운 기아 앱이 잠금 화면 뒤에 남아 있다가 지문 해제 직후 튀어나오는 것 방지 → 홈으로 돌려놓음
             if (prewarmHomePending && i.action == Intent.ACTION_USER_PRESENT) {
@@ -187,12 +191,17 @@ class KiaAutoService : AccessibilityService() {
         lockVerifying = false; lockPressTries = 0
         wakeScreen()
         val km = getSystemService(KeyguardManager::class.java)
+        // ★ 사용자 요청(12-13): 집 와이파이 연결 중이면 폰이 잠겨 있을 때 잠금 해제를 기다렸다가 기아 앱을 띄우지 않음
+        //   (예전엔 잠금 해제를 요청하고 기다리다가, 나중에 폰 잠금을 풀 때 기아 앱이 튀어나옴)
+        if (km.isKeyguardLocked && p.atHome) { p.log("집 와이파이 연결 중 + 폰 잠김 → ${actionName()} 안 함 (잠금 풀 때 기아 앱 안 띄움)"); done(); return }
         if (km.isKeyguardLocked) {
             waitingUnlock = true
             p.log("폰이 잠겨 있음 → 화면 켜고 잠금 해제 요청 (얼굴/지문)")
             Notifier.askUnlockPhone(applicationContext, actionName())
             h.postDelayed({ if (waitingUnlock) { p.log("폰 잠금 해제 안 됨 — ${actionName()} 취소"); done() } }, 120_000)
         } else { p.log("화면 켜고 기아 앱 실행 → ${actionName()}"); if (pendingAction == "lock" || pendingAction == "unlock") Notifier.working(applicationContext, actionName()) }
+        // ★ 더 빨리(12-13): 화면이 이미 켜져 있고 잠금도 풀려 있으면 징검다리 화면을 거치지 않고 바로 기아 앱 실행
+        if (!km.isKeyguardLocked && getSystemService(PowerManager::class.java).isInteractive) { launchKia(); return }
         try {
             startActivity(Intent(this, WakeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: Exception) {
@@ -239,7 +248,7 @@ class KiaAutoService : AccessibilityService() {
     fun onKiaLaunched() {
         waitingUnlock = false
         actionStart = 0L; launchedAt = System.currentTimeMillis()
-        h.postDelayed({ process() }, 1000)   // 앱이 뜨는 도중에도 화면 이벤트(700ms)가 오면 바로 처리 → 첫 확인을 앞당김
+        h.postDelayed({ process() }, 600)   // 앱이 뜨는 도중에도 화면 이벤트(700ms)가 오면 바로 처리 → 첫 확인을 앞당김
         ensureTicker()
     }
     private var launchedAt = 0L
@@ -343,7 +352,7 @@ class KiaAutoService : AccessibilityService() {
         if (pendingAction.isBlank()) return
         if (event?.packageName != KIA) return
         h.removeCallbacks(processRunnable)
-        h.postDelayed(processRunnable, 400)
+        h.postDelayed(processRunnable, 250)
     }
 
     /** 기아 '차량상태알림: 시동은 꺼져있으나 문이 잠기지 않았습니다' 알림 → 잠금 시도 */
@@ -355,6 +364,9 @@ class KiaAutoService : AccessibilityService() {
         val why = when {
             !p.alertLock || !p.masterOn -> "설정 꺼짐"
             p.inCar -> "차 안(오디오 연결)이라 무시"
+            p.atHome -> "집 와이파이 연결 중"
+            // ★ 12-13: 시동 없이 차 안에 앉아 있으면 이 알림이 계속 오고, 그때마다 잠금 시도(기아 앱 실행·새로고침)가 반복됐음
+            BleNear.nearCarNow(p) -> "차 안/차 바로 옆(신호 매우 강함)이라 무시"
             pendingAction.isNotBlank() -> "다른 동작 진행 중"
             now - p.alertLockAt < 10 * 60_000 -> "10분 안에 이미 시도함"
             now - p.lastUnlockAt < 3 * 60_000 -> "방금 열어서(3분 안) 무시"
@@ -373,12 +385,15 @@ class KiaAutoService : AccessibilityService() {
         val why = when {
             !p.alertLock || !p.masterOn -> "설정 꺼짐"
             p.inCar -> "그 사이 차에 탐"
+            p.atHome -> "집 와이파이 연결 중"
+            BleNear.nearCarNow(p) -> "차 안/차 바로 옆(신호 매우 강함)"
             p.lastLockAt > notifiedAt -> "그 사이 이미 잠금"
             p.lastUnlockAt > notifiedAt -> "그 사이 열었음"
             pendingAction.isNotBlank() -> "다른 동작 진행 중"
             else -> ""
         }
         if (why.isNotEmpty()) { p.log("알림 잠금 취소 — $why"); return }
+        if (p.noteAutoAndCheckBrake()) { p.log("⚠ 30분 안에 자동 동작이 너무 많음 → ${p.brakeMin}분간 자동 잠금·열기 멈춤 (오작동 방지)"); return }
         p.log("'문이 잠기지 않았다' 알림 → 잠금 시도")
         dkOnly = false   // 디지털키가 안 붙어 있으면 원격으로
         Jobs.scheduleLock(applicationContext, 0, force = true)
@@ -436,6 +451,7 @@ class KiaAutoService : AccessibilityService() {
     private var prewarmAt = 0L
     private fun deferUntilScreen() {
         if (deferred) return
+        if (p.atHome) { p.log("집 와이파이 연결 중 → 주머니 속 ${actionName()} 미뤄두지 않고 취소 (잠금 풀 때 기아 앱 안 띄움)"); done(); return }
         // ★ 실측(12-11 18:36~19:38): 다가가기 열기가 주머니 속에서 못 끝나자 화면이 켜질 때마다 1시간 동안 되살아남(집에서도) → 요청 5분 뒤엔 포기
         if (pendingAction == "unlock" && approachMode && System.currentTimeMillis() - reqAt > 5 * 60_000L) {
             p.log("열기 요청 후 5분 넘음 → 포기 (주머니 속에서 못 끝냄)"); done(); return
@@ -459,6 +475,8 @@ class KiaAutoService : AccessibilityService() {
             val near = System.currentTimeMillis() - p.lastRssiAt < 30_000 && p.lastRssi >= BleNear.rssiAt(p.remoteMeters.toDouble(), p.bleRef1m)
             if (!near) { p.log("화면 켜짐 — 차 근처가 아니라 미뤄둔 ${actionName()} 취소 (기아 앱 안 띄움)"); done(); return }
         }
+        // ★ 12-13: 잠금은 차 바로 옆(약 4m 안)·차 안에서는 이어서 하지 않음 (시동 없이 차 안에 앉아 있을 때 폰을 쓸 때마다 기아 앱이 뜨던 문제)
+        if (pendingAction == "lock" && BleNear.nearCarNow(p)) { p.log("화면 켜짐 — 차 바로 옆/차 안이라 미뤄둔 잠금 취소 (기아 앱 안 띄움)"); done(); return }
         deferred = false
         p.log("화면 켜짐 → ${actionName()} 이어서 진행")
         pressed = false; homeTries = 0; backDone = false; remoteSent = false
@@ -929,7 +947,7 @@ class KiaAutoService : AccessibilityService() {
     private var diagDone = false
     private fun goHome(root: AccessibilityNodeInfo) {
         val since = System.currentTimeMillis() - (if (launchedAt > 0) launchedAt else actionStart)
-        if (since < 2500) return
+        if (since < 1200) return   // ★ 더 빨리(12-13): 기아 앱이 뜬 뒤 홈 탭을 누르기까지 기다리던 2.5초 → 1.2초
         if (!diagDone) {
             diagDone = true
             val vis = collectVisibleText(root).distinct().take(15).joinToString(" | ")
@@ -1010,7 +1028,7 @@ class KiaAutoService : AccessibilityService() {
                             testNoDist = false
                             leaveWatching = false
                             if (p.noteAutoAndCheckBrake()) {
-                                p.log("⚠ 30분 안에 자동 동작이 너무 많음 → 30분간 자동 잠금·열기 멈춤 (오작동 방지)")
+                                p.log("⚠ 30분 안에 자동 동작이 너무 많음 → ${p.brakeMin}분간 자동 잠금·열기 멈춤 (오작동 방지)")
                                 Notifier.info(applicationContext, "자동 잠금·열기가 반복돼서 30분간 멈췄어요")
                                 return@post
                             }

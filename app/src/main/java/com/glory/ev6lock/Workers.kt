@@ -120,8 +120,20 @@ object Jobs {
 
     fun cancelLock(ctx: Context) = WorkManager.getInstance(ctx).cancelUniqueWork("lock")
 
-    fun unlockNow(ctx: Context) = WorkManager.getInstance(ctx).enqueueUniqueWork(
-        "unlock", ExistingWorkPolicy.KEEP,
-        OneTimeWorkRequestBuilder<UnlockWorker>().build()
-    )
+    fun unlockNow(ctx: Context) {
+        val p = Prefs(ctx)
+        // ★ 더 빨리(12-13): 접근성 서비스가 살아 있으면 WorkManager를 거치지 않고 바로 요청 (스케줄 대기 지연 제거)
+        if (KiaAutoService.isConnected && !p.demoMode) {
+            if (KiaAutoService.pendingAction == "unlock") return   // 이미 열기 진행 중 (기존 KEEP 동작과 동일)
+            p.lastUnlockAt = System.currentTimeMillis()
+            p.log("열기 요청 보냄")
+            if (p.autoRelock) scheduleLock(ctx, p.relockMin, force = true)
+            KiaAutoService.request("unlock", p.kiaPin)
+            return
+        }
+        WorkManager.getInstance(ctx).enqueueUniqueWork(
+            "unlock", ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<UnlockWorker>().build()
+        )
+    }
 }

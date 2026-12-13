@@ -113,6 +113,14 @@ class Prefs(ctx: Context) {
     var brakeCount: Int
         get() = sp.getInt("brakeCount", 4)
         set(v) = sp.edit().putInt("brakeCount", v).apply()
+    /** 반복 안전장치가 걸리면 쉬는 시간(분) */
+    var brakeMin: Int
+        get() = sp.getInt("brakeMin", 30)
+        set(v) = sp.edit().putInt("brakeMin", v).apply()
+    /** 차 신호가 이 거리(m) 안으로 계속 들리면 '차 안/바로 옆'으로 보고 알림 잠금·미뤄둔 잠금을 안 함 */
+    var carNearM: Int
+        get() = sp.getInt("carNearM", 4)
+        set(v) = sp.edit().putInt("carNearM", v).apply()
 
     /** 화면이 꺼져 있을 땐 열기 거리를 이만큼(m) 더 늘려서 더 일찍 시작 (화면 꺼짐 중엔 안드로이드가 블루투스 검색을 느리게 해 신호를 늦게 받음) */
     var offBonusM: Int
@@ -172,7 +180,7 @@ class Prefs(ctx: Context) {
         "leaveRemote", "motionSave", "deepSave", "autoLock", "approach", "autoUnlock", "masterOn", "autoUpdate", "homeSsid",
         "widgetOrder", "bleAddr", "bleRef", "calSamples", "carBt", "carBtName", "idleMin", "deepMin", "suggestMin", "arrivalM",
         "walkSteps", "leaveWatchMin", "brakeCount", "relock", "autoRelock", "doorCheck", "doorStableSec", "refreshWaitSec",
-        "verifyRefreshSec", "verifyTimeoutSec", "offBonusM", "timingOn", "pressMeters", "timingAuto", "timingTargetSec", "remoteM", "alertLock", "alertDelaySec", "retryMax", "schedules", "prewarm", "lockVerify", "pauseMin", "dwellSec")
+        "verifyRefreshSec", "verifyTimeoutSec", "offBonusM", "timingOn", "pressMeters", "timingAuto", "timingTargetSec", "remoteM", "alertLock", "alertDelaySec", "retryMax", "schedules", "prewarm", "lockVerify", "pauseMin", "dwellSec", "brakeMin", "carNearM")
 
     fun exportCode(): String {
         val sb = StringBuilder()
@@ -417,7 +425,7 @@ class Prefs(ctx: Context) {
         val now = System.currentTimeMillis()
         val l = autoHist.split(",").mapNotNull { it.toLongOrNull() }.filter { now - it < 30 * 60_000 } + now
         autoHist = l.joinToString(",")
-        if (l.size > brakeCount) { brakeUntil = now + 30 * 60_000; autoHist = ""; return true }
+        if (l.size > brakeCount) { brakeUntil = now + brakeMin * 60_000L; autoHist = ""; return true }
         return false
     }
     val braked get() = System.currentTimeMillis() < maxOf(brakeUntil, pausedUntil)

@@ -928,6 +928,13 @@ class MainActivity : ComponentActivity() {
                     Stepper("반복 안전장치: 30분에 이 횟수 넘으면 멈춤", p.brakeCount, "회", 2, 20, listOf(2, 3, 4, 6, 8, 10)) {
                         p.brakeCount = it; p.log("설정 저장: 반복 안전장치 ${it}회")
                     }
+                    Stepper("반복 안전장치가 걸리면 쉬는 시간", p.brakeMin, "분", 5, 120, listOf(5, 10, 15, 30, 60)) {
+                        p.brakeMin = it; p.log("설정 저장: 반복 안전장치 쉬는 시간 ${it}분")
+                    }
+                    Stepper("차 안으로 볼 거리 (이 안이면 알림 잠금 안 함)", p.carNearM, "m", 2, 10, listOf(2, 3, 4, 5, 6, 8)) {
+                        p.carNearM = it; p.log("설정 저장: 차 안으로 보는 거리 ${it}m")
+                    }
+                    Hint("시동을 안 걸고 차 안에 있을 때 '문 안 잠김' 알림으로 기아 앱이 계속 뜨는 걸 막아요. 차 신호가 이 거리 안으로 들리면 잠그지 않아요.")
                 }
             }
 
