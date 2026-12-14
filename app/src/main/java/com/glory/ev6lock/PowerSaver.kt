@@ -206,7 +206,12 @@ object PowerSaver {
                 q.log("집 와이파이 끊김(외출) → 차 감시 다시 시작")
                 if (q.approachUnlock && !q.inCar) BleNear.start(app, quiet = true)
                 // 차로 걸어가는 동안 기아 앱을 미리 띄워 둠 → 도착했을 때 앱이 새로 뜨는 시간(약 9초) 절약
-                if (q.prewarm && q.masterOn && q.approachUnlock && !q.inCar && !Schedule.blocked(q, Schedule.OPEN)) KiaAutoService.instance?.prewarm()
+                // ★ 12-14: 새벽 와이파이 끊김(자는 중)은 외출이 아님 → 최근 1분에 걸음이 있을 때만 (걸음 센서 응답 없으면 예전처럼)
+                val st = stepsInLast(60_000)
+                if (q.prewarm && q.masterOn && q.approachUnlock && !q.inCar && !Schedule.blocked(q, Schedule.OPEN)) {
+                    if (st < 0 || st >= 5) KiaAutoService.instance?.prewarm()
+                    else q.log("와이파이 끊겼지만 걷는 중이 아니라 기아 앱 미리 켜두기 안 함 (최근 1분 ${st}걸음)")
+                }
             }
         }, 15_000)
     }

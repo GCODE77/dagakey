@@ -79,11 +79,11 @@ class KiaAutoService : AccessibilityService() {
         override fun run() {
             if (isControl()) {
                 process()
-                if (isControl()) h.postDelayed(this, 1000) else ticking = false
+                if (isControl()) h.postDelayed(this, 700) else ticking = false
             } else ticking = false
         }
     }
-    private fun ensureTicker() { if (!ticking) { ticking = true; h.postDelayed(controlTick, 1000) } }
+    private fun ensureTicker() { if (!ticking) { ticking = true; h.postDelayed(controlTick, 700) } }
 
     /** 사용자가 폰 잠금을 푸는 순간 → 미뤄둔 동작 이어서 */
     private val userPresent = object : BroadcastReceiver() {
@@ -94,11 +94,20 @@ class KiaAutoService : AccessibilityService() {
             }
             if (deferred) { resumeDeferred(); return }
             // ★ 미리 켜두기로 띄운 기아 앱이 잠금 화면 뒤에 남아 있다가 지문 해제 직후 튀어나오는 것 방지 → 홈으로 돌려놓음
+            // ★ 실측(12-14 아침): 새벽에 집 와이파이가 끊겼다 붙는 것(03:41·04:13·04:42)을 외출로 보고 기아 앱을 미리 띄움 → 잠금 화면 뒤에 남아 있다가
+            //   90분 뒤 아침에 폰 잠금을 풀자 튀어나옴. 예전엔 '60분 안'일 때만 홈으로 돌려놓아서 그 뒤엔 소용없었고 기록도 한 번도 안 남음
+            //   → 시간 제한 없이(12시간), 풀리자마자 0.15초 간격으로 여러 번 확인해서 홈으로 돌려놓음
             if (prewarmHomePending && i.action == Intent.ACTION_USER_PRESENT) {
                 prewarmHomePending = false
-                if (pendingAction.isBlank() && System.currentTimeMillis() - prewarmAt < 60 * 60_000L) h.postDelayed({
-                    if (pendingAction.isBlank() && kiaRoot() != null) { performGlobalAction(GLOBAL_ACTION_HOME); p.log("잠금 푼 직후 미리 켜둔 기아 앱이 보여서 홈 화면으로 돌려놓음") }
-                }, 700)
+                if (pendingAction.isBlank() && System.currentTimeMillis() - prewarmAt < 12 * 3600_000L) {
+                    for (d in longArrayOf(150, 450, 900, 1500)) h.postDelayed({
+                        if (pendingAction.isBlank() && !prewarmReturned && kiaRoot() != null) {
+                            prewarmReturned = true
+                            performGlobalAction(GLOBAL_ACTION_HOME); p.log("잠금 푼 직후 미리 켜둔 기아 앱이 보여서 홈 화면으로 돌려놓음")
+                        }
+                    }, d)
+                    prewarmReturned = false
+                }
             }
             if (waitingUnlock && (isControl())) {
                 waitingUnlock = false
@@ -352,7 +361,7 @@ class KiaAutoService : AccessibilityService() {
         if (pendingAction.isBlank()) return
         if (event?.packageName != KIA) return
         h.removeCallbacks(processRunnable)
-        h.postDelayed(processRunnable, 250)
+        h.postDelayed(processRunnable, 120)
     }
 
     /** 기아 '차량상태알림: 시동은 꺼져있으나 문이 잠기지 않았습니다' 알림 → 잠금 시도 */
@@ -448,6 +457,7 @@ class KiaAutoService : AccessibilityService() {
      */
     private var deferred = false
     @Volatile private var prewarmHomePending = false
+    @Volatile private var prewarmReturned = false
     private var prewarmAt = 0L
     private fun deferUntilScreen() {
         if (deferred) return
@@ -947,7 +957,7 @@ class KiaAutoService : AccessibilityService() {
     private var diagDone = false
     private fun goHome(root: AccessibilityNodeInfo) {
         val since = System.currentTimeMillis() - (if (launchedAt > 0) launchedAt else actionStart)
-        if (since < 1200) return   // ★ 더 빨리(12-13): 기아 앱이 뜬 뒤 홈 탭을 누르기까지 기다리던 2.5초 → 1.2초
+        if (since < 900) return   // ★ 더 빨리(12-13): 기아 앱이 뜬 뒤 홈 탭을 누르기까지 기다리던 2.5초 → 1.2초
         if (!diagDone) {
             diagDone = true
             val vis = collectVisibleText(root).distinct().take(15).joinToString(" | ")
