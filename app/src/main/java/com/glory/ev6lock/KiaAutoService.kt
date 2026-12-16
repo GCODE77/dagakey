@@ -89,7 +89,7 @@ class KiaAutoService : AccessibilityService() {
     private val userPresent = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             // ★ 사용자 요청(12-13): 집 와이파이 연결 중엔 폰 잠금을 풀어도 기아 앱을 띄우지 않음 (미뤄둔 동작은 취소)
-            if (p.atHome && (deferred || waitingUnlock) && isControl()) {
+            if (homeBlocks() && (deferred || waitingUnlock) && isControl()) {
                 p.log("집 와이파이 연결 중 → 폰 잠금을 풀어도 기아 앱 안 띄움, 미뤄둔 ${actionName()} 취소"); done(); return
             }
             if (deferred) { resumeDeferred(); return }
@@ -202,7 +202,7 @@ class KiaAutoService : AccessibilityService() {
         val km = getSystemService(KeyguardManager::class.java)
         // ★ 사용자 요청(12-13): 집 와이파이 연결 중이면 폰이 잠겨 있을 때 잠금 해제를 기다렸다가 기아 앱을 띄우지 않음
         //   (예전엔 잠금 해제를 요청하고 기다리다가, 나중에 폰 잠금을 풀 때 기아 앱이 튀어나옴)
-        if (km.isKeyguardLocked && p.atHome) { p.log("집 와이파이 연결 중 + 폰 잠김 → ${actionName()} 안 함 (잠금 풀 때 기아 앱 안 띄움)"); done(); return }
+        if (km.isKeyguardLocked && homeBlocks()) { p.log("집 와이파이 연결 중 + 폰 잠김 → ${actionName()} 안 함 (잠금 풀 때 기아 앱 안 띄움)"); done(); return }
         if (km.isKeyguardLocked) {
             waitingUnlock = true
             p.log("폰이 잠겨 있음 → 화면 켜고 잠금 해제 요청 (얼굴/지문)")
@@ -408,6 +408,17 @@ class KiaAutoService : AccessibilityService() {
         Jobs.scheduleLock(applicationContext, 0, force = true)
     }
 
+    /**
+     * 집 와이파이 때문에 기아 앱을 띄우지 않을지.
+     * ★ 예외(12-17): 방금 차에서 내려 '잠그는 중'이면 막지 않음 — 주차하고 바로 실내(교회·회사)로 들어가 와이파이가 붙으면 집 와이파이로 등록돼 있을 때
+     *   잠금이 취소·보류돼 차가 열린 채 남았음. 내린 뒤 40분 안의 잠금은 와이파이와 상관없이 진행.
+     */
+    private fun homeBlocks(): Boolean {
+        if (!p.atHome) return false
+        val justParked = pendingAction == "lock" && p.lastLockAt < p.parkedAt && System.currentTimeMillis() - p.parkedAt < 40 * 60_000L
+        return !justParked
+    }
+
     private val processRunnable = Runnable { process() }
 
     private fun isControl() = pendingAction == "lock" || pendingAction == "unlock" || pendingAction == "trunk"
@@ -461,7 +472,7 @@ class KiaAutoService : AccessibilityService() {
     private var prewarmAt = 0L
     private fun deferUntilScreen() {
         if (deferred) return
-        if (p.atHome) { p.log("집 와이파이 연결 중 → 주머니 속 ${actionName()} 미뤄두지 않고 취소 (잠금 풀 때 기아 앱 안 띄움)"); done(); return }
+        if (homeBlocks()) { p.log("집 와이파이 연결 중 → 주머니 속 ${actionName()} 미뤄두지 않고 취소 (잠금 풀 때 기아 앱 안 띄움)"); done(); return }
         // ★ 실측(12-11 18:36~19:38): 다가가기 열기가 주머니 속에서 못 끝나자 화면이 켜질 때마다 1시간 동안 되살아남(집에서도) → 요청 5분 뒤엔 포기
         if (pendingAction == "unlock" && approachMode && System.currentTimeMillis() - reqAt > 5 * 60_000L) {
             p.log("열기 요청 후 5분 넘음 → 포기 (주머니 속에서 못 끝냄)"); done(); return
@@ -505,7 +516,9 @@ class KiaAutoService : AccessibilityService() {
                 // ★ 실측(11-26 17:36, 11-27 17:24): 주머니 속에서 화면이 다시 꺼져 기아 앱이 사라질 때 10초씩 기다려 3~4번 반복(40초↑)
                 //   → 화면이 꺼진 게 확인되면 2.5초 만에 바로 다시 켜고 실행 (최대 6번)
                 val scrOff = !(getSystemService(PowerManager::class.java)?.isInteractive ?: true)
-                val maxRe = if (pendingAction == "unlock" && approachMode) p.retryMax else 6
+                // ★ 실측(12-16 19:08): 잠금 버튼은 이미 눌렀고 상태 확인만 남았는데, 폰으로 다른 앱(팀즈)을 쓰는 중에 기아 앱을 4번이나 다시 띄워 화면을 뺏음
+                //   → 잠금 확인 중엔 다시 띄우기 1번까지만
+                val maxRe = if (pendingAction == "unlock" && approachMode) p.retryMax else if (lockVerifying) 1 else 6
                 if (waited >= (if (scrOff) 2_500 else 10_000) && relaunch < maxRe && pendingAction != "trunk") {
                     relaunch++
                     p.log("기아 앱이 안 떠서 다시 실행 ($relaunch/$maxRe)${if (scrOff) " — 화면 꺼짐" else ""} — 화면도 다시 켬")
@@ -520,6 +533,11 @@ class KiaAutoService : AccessibilityService() {
                         p.log("기아 앱 화면이 30초간 안 보임 — 트렁크 중단")
                         Notifier.info(applicationContext, "트렁크 실패 — 폰 화면을 켜고 다시 시도해 주세요")
                         done(); launchedAt = 0L
+                    } else if (lockVerifying) {
+                        // 잠금 버튼은 이미 눌렀음 — 확인만 남았는데 기아 앱이 안 보임 → 더 붙잡지 않고 완료 처리
+                        p.log("잠금 확인 중 기아 앱이 안 보임 → 버튼은 눌렀으므로 완료로 처리 (폰을 쓰는 중이면 방해하지 않음)")
+                        lockVerifying = false; p.lastLockAt = System.currentTimeMillis(); stopLeaveWatch()
+                        Notifier.info(applicationContext, "잠금 했습니다 [디지털키 · 상태 확인 못 함]"); done(); launchedAt = 0L
                     } else deferUntilScreen()
                 } else if (waited / 1000 % 10 == 0L) p.log("기아 앱 화면 기다리는 중… (${waited / 1000}초)")
             }
@@ -554,6 +572,9 @@ class KiaAutoService : AccessibilityService() {
             return
         }
 
+        // ★ 사용자 요청(12-16 16:33): 기아 앱이 '충전 서비스를 이용해보세요' 안내 팝업을 띄우면 버튼이 가려져 열기가 40초 넘게 멈췄음 → X(닫기)를 눌러 닫고 계속
+        if (isControl() && closePromoPopup(root, allText)) return
+
         if (pendingAction != "learn" && allText.any { it.contains("USB") && it.contains("디버깅") }) {
             p.log("기아 앱이 USB 디버깅 차단 화면을 띄움 → USB 디버깅을 끄세요"); done(); return
         }
@@ -563,6 +584,53 @@ class KiaAutoService : AccessibilityService() {
             "lock", "unlock" -> { ensureTicker(); doControl(root, allText) }
             "trunk" -> { ensureTicker(); doTrunk(root, allText) }
         }
+    }
+
+    private var promoReq = 0L
+    private var promoTries = 0
+    private var promoAt = 0L
+    private var promoDumped = false
+
+    /**
+     * 기아 앱 '충전 서비스를 이용해보세요' 안내 팝업을 닫음. 팝업이 없으면 false.
+     * 순서: ① 이름이 '닫기/close/X'인 버튼 ② 팝업 글자 위쪽의 이름 없는 작은 아이콘 버튼(X) ③ 뒤로가기. 한 동작에 최대 4번.
+     */
+    private fun closePromoPopup(root: AccessibilityNodeInfo, allText: List<String>): Boolean {
+        val label = firstNode(root) {
+            val t = it.text?.toString()?.replace(" ", "") ?: ""
+            it.isVisibleToUser && t.contains("충전서비스") && t.contains("이용해보세요")
+        } ?: return false
+        val now = System.currentTimeMillis()
+        if (promoReq != reqAt) { promoReq = reqAt; promoTries = 0 }
+        if (now - promoAt < 1_500L) return true        // 방금 눌렀음 — 사라지길 기다림
+        if (promoTries >= 4) return false              // 4번 해도 안 닫히면 포기하고 원래 흐름으로
+        promoTries++; promoAt = now
+        // 처음 한 번은 화면 구조를 기록 (X 버튼 모양을 나중에 확인하려고)
+        if (!promoDumped) { promoDumped = true; val nodes = mutableListOf<String>(); dumpNodes(root, 0, nodes); nodes.take(60).forEach { p.log("[팝업] $it") } }
+        val closeNames = setOf("닫기", "close", "Close", "CLOSE", "X", "x", "×", "✕", "✖", "팝업닫기", "창닫기")
+        val named = findExact(root, closeNames, visibleOnly = true)
+        if (named != null && clickOrTap(named)) { p.log("기아 앱 '충전 서비스' 안내 팝업 → 닫기 버튼 누름 ($promoTries/4)"); return true }
+        // 이름 없는 작은 아이콘 버튼: 팝업 글자 위쪽에서 가장 가까운 것
+        val lr = Rect(); label.getBoundsInScreen(lr)
+        val maxSide = resources.displayMetrics.widthPixels * 0.22f
+        var best: AccessibilityNodeInfo? = null; var bestD = Float.MAX_VALUE
+        fun scan(n: AccessibilityNodeInfo?) {
+            if (n == null) return
+            if (n.isVisibleToUser && n.isClickable && (n.text?.toString().isNullOrBlank())) {
+                val r = Rect(); n.getBoundsInScreen(r)
+                if (r.width() in 1..maxSide.toInt() && r.height() in 1..maxSide.toInt() && r.centerY() <= lr.centerY()) {
+                    val d = Math.abs(r.centerY() - lr.top).toFloat() + Math.abs(r.centerX() - lr.centerX()) * 0.3f
+                    if (d < bestD) { bestD = d; best = n }
+                }
+            }
+            for (i in 0 until n.childCount) scan(n.getChild(i))
+        }
+        scan(root)
+        val b = best
+        if (b != null && clickOrTap(b)) { p.log("기아 앱 '충전 서비스' 안내 팝업 → 위쪽 X 아이콘 누름 ($promoTries/4)"); return true }
+        performGlobalAction(GLOBAL_ACTION_BACK)
+        p.log("기아 앱 '충전 서비스' 안내 팝업 → X를 못 찾아 뒤로가기 ($promoTries/4)")
+        return true
     }
 
     /** 기아 앱의 '이전 원격 요청이 아직 처리 중' 창: 닫고 기다렸다가 다시. 5번 넘으면 실패 처리 */
@@ -861,6 +929,11 @@ class KiaAutoService : AccessibilityService() {
             }
             if (now - doorSeenAt >= p.doorStableSec * 1000L && refreshAged) {
                 lockVerifying = false
+                // ★ 12-16 19:08: 차 바로 옆(주차장·실내 포함)으로 돌아와 있으면 문을 열어둔 걸 수 있음 → 다시 잠그며 새로고침을 반복하지 않고 끝냄
+                if (BleNear.nearCarNow(p)) {
+                    p.log("잠금 확인: 아직 열림이지만 차 바로 옆(${p.carNearM}m 안)이라 다시 잠그지 않고 끝냄")
+                    stopLeaveWatch(); done(); return
+                }
                 if (lockPressTries >= 3) {
                     p.log("⚠ 잠금 확인: 3번 눌렀는데도 열려 있음 → 실패"); failFinal("lock"); return
                 }

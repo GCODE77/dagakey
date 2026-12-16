@@ -202,15 +202,17 @@ object PowerSaver {
             val q = Prefs(app)
             if (currentSsid.isEmpty() && q.atHome) {
                 q.atHome = false
+                val idleMin = (System.currentTimeMillis() - q.lastMoveAt) / 60_000   // 와이파이가 끊기기 전까지 폰이 가만히 있던 시간
                 q.bleActive = true; q.lastMoveAt = System.currentTimeMillis()   // 집을 나서는 중 → 바로 빠른 감시
                 q.log("집 와이파이 끊김(외출) → 차 감시 다시 시작")
                 if (q.approachUnlock && !q.inCar) BleNear.start(app, quiet = true)
                 // 차로 걸어가는 동안 기아 앱을 미리 띄워 둠 → 도착했을 때 앱이 새로 뜨는 시간(약 9초) 절약
-                // ★ 12-14: 새벽 와이파이 끊김(자는 중)은 외출이 아님 → 최근 1분에 걸음이 있을 때만 (걸음 센서 응답 없으면 예전처럼)
-                val st = stepsInLast(60_000)
+                // ★ 12-14: 새벽 와이파이 끊김(자는 중)은 외출이 아님 → 폰이 20분 넘게 가만히 있다가 끊긴 경우엔 안 함
+                //   ★ 12-16: 처음엔 '최근 1분 걸음'으로 걸렀더니 진짜 외출(집을 나서는 순간은 0걸음)까지 걸러져 기아 앱이 새로 떠서 열기가 5~10초 느려짐
+                //     → 폰이 최근 20분 안에 움직였으면 외출로 보고 미리 켜둠 (12-16 06:15 기상 후 06:23 외출 = 8분 전 움직임)
                 if (q.prewarm && q.masterOn && q.approachUnlock && !q.inCar && !Schedule.blocked(q, Schedule.OPEN)) {
-                    if (st < 0 || st >= 5) KiaAutoService.instance?.prewarm()
-                    else q.log("와이파이 끊겼지만 걷는 중이 아니라 기아 앱 미리 켜두기 안 함 (최근 1분 ${st}걸음)")
+                    if (idleMin < 20) KiaAutoService.instance?.prewarm()
+                    else q.log("와이파이 끊겼지만 폰이 ${idleMin}분째 가만히 있었음(자는 중 끊김) → 기아 앱 미리 켜두기 안 함")
                 }
             }
         }, 15_000)
