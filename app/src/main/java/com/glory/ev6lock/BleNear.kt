@@ -41,6 +41,7 @@ object BleNear {
     @Volatile var traceCount = 0
     @Volatile var dwellStart = 0L      // 차 옆에 머물기 시작한 시각
     @Volatile var dwellDoneAt = 0L
+    @Volatile var dwellCount = 0       // 같은 잠금에 대해 '머물면 열기'를 시도한 횟수
     @Volatile var dwellLockAt = 0L     // '머물면 열기'를 이미 실행한 '마지막 잠금 시각' — 같은 잠금에 대해 한 번만
     @Volatile var lastFarAt = 0L       // 마지막으로 차에서 멀리(약 12m+) 있던 시각 — 걸어서 다가온 건지(차 안에 계속 앉아 있는 게 아닌지) 구분
 
@@ -295,14 +296,18 @@ class BleNearReceiver : BroadcastReceiver() {
         val s8 = BleNear.smooth(8_000) ?: best
         if (s8 < BleNear.rssiAt(12.0, p.bleRef1m)) BleNear.lastFarAt = now
         if (p.dwellSec > 0 && !p.inCar && !p.atHome && !p.braked && KiaAutoService.pendingAction.isBlank() &&
-            p.lastLockAt > p.lastDkUnlockAt && now - p.lastLockAt > 20_000 && BleNear.dwellLockAt != p.lastLockAt &&
+            p.lastLockAt > p.lastDkUnlockAt && now - p.lastLockAt > 20_000 &&
+            // ★ 12-19: 시도 횟수·간격을 설정으로 (같은 잠금에 대해 dwellTries번까지, 시도 사이 dwellGapSec초 이상 간격)
+            (BleNear.dwellLockAt != p.lastLockAt || (BleNear.dwellCount < p.dwellTries && now - BleNear.dwellDoneAt > p.dwellGapSec * 1000L)) &&
             now - BleNear.lastFarAt < 5 * 60_000L) {
             val nearNow = BleNear.smooth(3_000) ?: best
             if (nearNow >= BleNear.rssiAt(5.0, p.bleRef1m)) {
                 if (BleNear.dwellStart == 0L) BleNear.dwellStart = now
                 else if (now - BleNear.dwellStart >= p.dwellSec * 1000L) {
+                    if (BleNear.dwellLockAt != p.lastLockAt) BleNear.dwellCount = 0
+                    BleNear.dwellCount++
                     BleNear.dwellStart = 0L; BleNear.dwellDoneAt = now; BleNear.dwellLockAt = p.lastLockAt
-                    p.log("차 옆(${BleNear.dist(p, nearNow)})에 ${p.dwellSec}초 머묾 · 마지막 상태 잠김 → 열기")
+                    p.log("차 옆(${BleNear.dist(p, nearNow)})에 ${p.dwellSec}초 머묾 · 마지막 상태 잠김 → 열기 (${BleNear.dwellCount}/${p.dwellTries}번째)")
                     KiaAutoService.approachMode = false; KiaAutoService.dkOnly = !p.arrivalRemote
                     Jobs.unlockNow(ctx); return
                 }

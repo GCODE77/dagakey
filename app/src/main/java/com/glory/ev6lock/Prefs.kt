@@ -113,6 +113,14 @@ class Prefs(ctx: Context) {
     var brakeCount: Int
         get() = sp.getInt("brakeCount", 4)
         set(v) = sp.edit().putInt("brakeCount", v).apply()
+    /** '차 옆에 머물면 열기' 한 번 잠글 때마다 최대 시도 횟수 */
+    var dwellTries: Int
+        get() = sp.getInt("dwellTries", 1)
+        set(v) = sp.edit().putInt("dwellTries", v).apply()
+    /** '머물면 열기' 시도 사이 최소 간격(초) */
+    var dwellGapSec: Int
+        get() = sp.getInt("dwellGapSec", 30)
+        set(v) = sp.edit().putInt("dwellGapSec", v).apply()
     /** 반복 안전장치가 걸리면 쉬는 시간(분) */
     var brakeMin: Int
         get() = sp.getInt("brakeMin", 30)
@@ -180,7 +188,7 @@ class Prefs(ctx: Context) {
         "leaveRemote", "motionSave", "deepSave", "autoLock", "approach", "autoUnlock", "masterOn", "autoUpdate", "homeSsid",
         "widgetOrder", "bleAddr", "bleRef", "calSamples", "carBt", "carBtName", "idleMin", "deepMin", "suggestMin", "arrivalM",
         "walkSteps", "leaveWatchMin", "brakeCount", "relock", "autoRelock", "doorCheck", "doorStableSec", "refreshWaitSec",
-        "verifyRefreshSec", "verifyTimeoutSec", "offBonusM", "timingOn", "pressMeters", "timingAuto", "timingTargetSec", "remoteM", "alertLock", "alertDelaySec", "retryMax", "schedules", "prewarm", "lockVerify", "pauseMin", "dwellSec", "brakeMin", "carNearM")
+        "verifyRefreshSec", "verifyTimeoutSec", "offBonusM", "timingOn", "pressMeters", "timingAuto", "timingTargetSec", "remoteM", "alertLock", "alertDelaySec", "retryMax", "schedules", "prewarm", "lockVerify", "pauseMin", "dwellSec", "brakeMin", "carNearM", "dwellTries", "dwellGapSec")
 
     fun exportCode(): String {
         val sb = StringBuilder()

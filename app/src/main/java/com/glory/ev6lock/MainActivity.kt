@@ -825,10 +825,22 @@ class MainActivity : ComponentActivity() {
                     ToggleRow("③ 디지털키가 늦으면 원격으로 열기", "켬(권장): 디지털키가 안 붙어도 옆에서 기다리지 않게 해요", arrRemote) {
                         arrRemote = it; p.arrivalRemote = it; p.log("디지털키 늦을 때 원격 열기 ${if (it) "켬" else "끔"}")
                     }
+                    var dwS by remember { mutableStateOf(p.dwellSec) }
+                    var dwT by remember { mutableStateOf(p.dwellTries) }
+                    var dwG by remember { mutableStateOf(p.dwellGapSec) }
                     Stepper("④ 차 옆(약 5m)에 머물면 열기 — 초 (0=끔)", p.dwellSec, "초", 0, 30, listOf(0, 3, 5, 8, 10, 15)) {
-                        p.dwellSec = it; p.log("설정 저장: 차 옆에 ${it}초 머물면 열기")
+                        dwS = it; p.dwellSec = it; p.log("설정 저장: 차 옆에 ${it}초 머물면 열기")
                     }
-                    Hint("잠깐 다녀왔는데 잠겨서 안 열릴 때를 위한 기능이에요. 마지막에 잠갔던 경우에만 열고, 이미 열었으면 다시 하지 않아요.")
+                    if (dwS > 0) {
+                        Stepper("　└ 안 열리면 최대 몇 번까지 시도", p.dwellTries, "번", 1, 5, listOf(1, 2, 3, 5)) {
+                            dwT = it; p.dwellTries = it; p.log("설정 저장: 머물면 열기 최대 ${it}번 시도")
+                        }
+                        if (dwT > 1) Stepper("　└ 시도 사이 간격", p.dwellGapSec, "초", 10, 300, listOf(10, 20, 30, 60, 120)) {
+                            dwG = it; p.dwellGapSec = it; p.log("설정 저장: 머물면 열기 시도 간격 ${it}초")
+                        }
+                    }
+                    Hint(if (dwS <= 0) "꺼져 있어요. 초를 정하면 켜져요."
+                         else "차 옆에 ${dwS}초 머물렀는데 마지막 상태가 '잠김'이면 열어요. ${if (dwT <= 1) "한 번만 시도해요." else "안 열리면 ${dwG}초 간격으로 최대 ${dwT}번 시도해요."} 열리면 멈추고, 차 안에 계속 앉아 있을 땐 동작하지 않아요.")
                     Stepper("⏸ 일시정지 버튼 시간", p.pauseMin, "분", 5, 240, listOf(10, 30, 60, 120, 180)) {
                         p.pauseMin = it; p.log("설정 저장: 일시정지 ${it}분"); Notifier.persistent(ctx)
                     }
