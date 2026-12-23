@@ -65,7 +65,7 @@ class CarBtReceiver : BroadcastReceiver() {
         // ★ 실측: 주행 중에도 이 모듈이 끊겼다 붙었다 함 → 차 안(오디오 연결)이면 무시
         if (p.inCar) { p.log("차 디지털키 모듈 끊김 — 주행/차 안이라 무시"); return }
         // ★ 실측: 잠근 직후 모듈이 끊기며 '하차'를 다시 기록 → 예비 잠금이 1시간 반복. 최근에 잠갔으면 무시
-        if (System.currentTimeMillis() - p.lastLockAt < 15 * 60_000) { p.log("차 디지털키 모듈 끊김 — 이미 잠금 완료라 무시"); return }
+        if (System.currentTimeMillis() - p.lastLockAt < 15 * 60_000 && !p.needsLock) { p.log("차 디지털키 모듈 끊김 — 이미 잠금 완료라 무시"); return }
         p.log("차 디지털키 모듈 끊김 ($name) → 걸어서 멀어지면 잠금")
         p.parkedAt = System.currentTimeMillis()
         p.lastLeftAt = System.currentTimeMillis()
@@ -91,6 +91,7 @@ class CarBtReceiver : BroadcastReceiver() {
         if (connected) {
             p.log("차 오디오 연결 ($name) = 탑승/주행 → 자동 잠금·열기 멈춤")
             p.inCar = true
+            p.autoHist = ""   // 실제로 탔으면 오작동 반복이 아님 → 반복 횟수 새로 셈
             BleNear.strictUntil = 0L
             BleNear.calibrate(p, "탑승")   // 방금 차 문 앞에서 잡힌 세기로 거리 보정
             Jobs.cancelLock(ctx)

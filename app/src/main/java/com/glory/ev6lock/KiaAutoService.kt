@@ -48,6 +48,8 @@ class KiaAutoService : AccessibilityService() {
         fun request(action: String, pin: String) {
             // ★ 실측(12-03 16:42): 잠금 확인 중에 멀어짐 감시가 잠금을 또 요청해 화면·잠금이 겹침 → 이미 잠금 진행 중이면 무시
             if (action == "lock" && pendingAction == "lock" && instance != null) { Prefs(instance!!.applicationContext).log("잠금이 이미 진행 중 — 같은 요청은 무시"); return }
+            // ★ 실측(12-23 19:02): 트렁크를 연달아 누르면 앞 동작이 처음부터 다시 시작돼 꾹 누르기가 끊기거나 요청이 사라짐 → 진행 중이면 이어서 진행
+            if (action == "trunk" && instance?.trunkRepeat() == true) return
             this.pin = pin
             if (action == "unlock") instance?.stopLeaveWatch()
             instance?.ctrlRetry = 0
@@ -62,6 +64,14 @@ class KiaAutoService : AccessibilityService() {
             instance?.resetTries()
         }
         val isConnected get() = instance != null
+        /** 트렁크 진행 중에 들어온 '자동 열기'는 트렁크가 끝난 뒤 이어서 (트렁크를 가로채지 않게). 미뤘으면 true */
+        fun holdForTrunk(): Boolean {
+            val s = instance ?: return false
+            if (pendingAction != "trunk") return false
+            s.unlockAfterTrunk = true; s.unlockAfterDkOnly = dkOnly
+            s.p.log("트렁크 동작 중 → 자동 열기는 트렁크가 끝난 뒤 이어서")
+            return true
+        }
     }
 
     private val h = Handler(Looper.getMainLooper())
@@ -73,6 +83,15 @@ class KiaAutoService : AccessibilityService() {
     private var waitingUnlock = false
     private var swipedBack = 0
     private var pressed = false
+    private var runId = 0                    // 동작 하나마다 새 번호 → 이전 동작의 '완료' 예약이 새 동작을 지우지 못하게
+    private var unlockAfterTrunk = false
+    private var unlockAfterDkOnly = false
+    private var trunkLostAt = 0L
+    private var trunkRetry = 0
+    private var swipeAt = 0L
+    private var homeTapAt = 0L
+    private var popupTries = 0
+    private var popupAt = 0L
     private var remoteSent = false
 
     private val controlTick = object : Runnable {
@@ -175,6 +194,7 @@ class KiaAutoService : AccessibilityService() {
     fun nudge() { h.removeCallbacks(processRunnable); h.postDelayed(processRunnable, 100) }
 
     fun resetTries() {
+        runId++; trunkLostAt = 0L; trunkRetry = 0; popupTries = 0; unlockAfterTrunk = false
         learnStart = 0L; lastSig = ""; actionStart = 0L; swipedBack = 0; pressed = false; remoteSent = false
         backDone = false; homeTries = 0; launchedAt = System.currentTimeMillis(); dkTaps = 0; dkTapAt = 0L
         h.postDelayed({ process() }, 1200)
@@ -196,6 +216,7 @@ class KiaAutoService : AccessibilityService() {
     /** 자동 동작 시작: 화면을 켜고(징검다리 화면) 잠겨 있으면 해제를 요청 → 풀리면 기아 앱 */
     fun kick() {
         if (pendingAction.isBlank()) return
+        runId++; trunkLostAt = 0L; trunkRetry = 0; popupTries = 0; unlockAfterTrunk = false
         actionStart = 0L; swipedBack = 0; pressed = false; homeTries = 0; remoteSent = false; dkTaps = 0; dkTapAt = 0L; relaunch = 0; verifyStart = 0L; doorSeen = null; refreshedAt = 0L; verifyRefreshed = false; backCount = 0
         lockVerifying = false; lockPressTries = 0
         wakeScreen()
@@ -506,7 +527,18 @@ class KiaAutoService : AccessibilityService() {
 
     private fun process() {
         if (pendingAction.isBlank() || waitingUnlock || deferred) return
+        if (pendingAction == "trunk" && pressed) return   // 꾹 누르는 중 — 다른 조작이 끼어들면 누르기가 끊김
         val root = kiaRoot() ?: run {
+            // ★ 실측(12-23 19:01:58): 트렁크 도중 기아 앱이 화면에서 사라지면 다시 띄우지 않고 가만히 있었음 → 3초 안 보이면 다시 실행 (최대 2번)
+            if (pendingAction == "trunk") {
+                val t = System.currentTimeMillis()
+                if (trunkLostAt == 0L) trunkLostAt = t
+                if (t - trunkLostAt > 3_000 && relaunch < 2) {
+                    relaunch++; trunkLostAt = 0L
+                    p.log("트렁크: 기아 앱이 안 보여서 다시 실행 ($relaunch/2)")
+                    wakeScreen(); launchedAt = t; launchKia(); return
+                }
+            }
             if (isControl()) {
                 if (launchedAt == 0L) launchedAt = System.currentTimeMillis()
                 val waited = System.currentTimeMillis() - launchedAt
@@ -532,7 +564,7 @@ class KiaAutoService : AccessibilityService() {
                     if (pendingAction == "trunk") {
                         p.log("기아 앱 화면이 30초간 안 보임 — 트렁크 중단")
                         Notifier.info(applicationContext, "트렁크 실패 — 폰 화면을 켜고 다시 시도해 주세요")
-                        done(); launchedAt = 0L
+                        done(); launchedAt = 0L; runUnlockAfterTrunk()
                     } else if (lockVerifying) {
                         // 잠금 버튼은 이미 눌렀음 — 확인만 남았는데 기아 앱이 안 보임 → 더 붙잡지 않고 완료 처리
                         p.log("잠금 확인 중 기아 앱이 안 보임 → 버튼은 눌렀으므로 완료로 처리 (폰을 쓰는 중이면 방해하지 않음)")
@@ -543,6 +575,7 @@ class KiaAutoService : AccessibilityService() {
             }
             return
         }
+        trunkLostAt = 0L
         val allText = collectText(root)
 
         // ★ 문이 잠겼는지/열렸는지 기아 앱이 글자로 보여주는지 알아보기 위해, 문·잠금 관련 글자를 기록 (화면이 바뀔 때마다, 한 동작에 최대 4번)
@@ -837,8 +870,9 @@ class KiaAutoService : AccessibilityService() {
             val ok = clickOrTap(n)
             if (ok) { pressed = true; p.lastDkUnlockAt = System.currentTimeMillis(); BleNear.onDkPress(p) }   // 도착 단계에서 원격 보조 여부 판단용
             p.log("② 디지털키로 열기 누름 (${if (ok) "성공" else "실패"})${if (remoteSent) " — 원격도 이미 보냄" else ""}")
+            val run = runId
             if (ok) h.postDelayed({
-                if (pendingAction == "unlock") { p.log("열기 완료"); Notifier.info(applicationContext, "문을 열었습니다 [디지털키]"); done() }
+                if (run == runId && pendingAction == "unlock") { p.log("열기 완료"); Notifier.info(applicationContext, "문을 열었습니다 [디지털키]"); done() }
             }, 2500)
             return
         }
@@ -874,8 +908,9 @@ class KiaAutoService : AccessibilityService() {
         if (ok) pressed = true
         val via = when { wantLock -> if (dkConnected) "디지털키" else "원격"; dkConnected -> "디지털키"; else -> "원격(디지털키 연결 안 됨)" }
         p.log("${actionName()} 버튼 누름 (${if (ok) "성공" else "실패"}) [$via]")
+        val run = runId
         if (ok) h.postDelayed({
-            if (pendingAction == (if (wantLock) "lock" else "unlock")) {
+            if (run == runId && pendingAction == (if (wantLock) "lock" else "unlock")) {
                 // ★ 실측(12-02 19:35): 디지털키 잠금 버튼을 누르고 2초 뒤 '완료'로 끝냈는데 차는 실제로 안 잠겨 있었음
                 //   → 제어탭에서 문 상태를 읽어 확인, 안 잠겼으면 다시 잠금 (최대 3번)
                 if (wantLock && dkConnected && p.doorCheck && p.lockVerify && lockPressTries < 3) { startLockVerify(); return@postDelayed }
@@ -960,7 +995,7 @@ class KiaAutoService : AccessibilityService() {
         val elapsed = System.currentTimeMillis() - actionStart
         if (elapsed > 45_000) {
             p.log("트렁크: 시간 초과 (디지털키 연결 안 됨 또는 버튼 못 찾음)")
-            Notifier.info(applicationContext, "트렁크 실패 — 차 가까이에서 다시 시도해 주세요"); done(); return
+            Notifier.info(applicationContext, "트렁크 실패 — 차 가까이에서 다시 시도해 주세요"); done(); runUnlockAfterTrunk(); return
         }
         val norm = allText.map { it.replace(" ", "") }
         val onHome = findExact(root, setOf("잠금해제", "잠금", "디지털키", "디지털키연결됨", "디지털키연결하기", "열기/닫기"), visibleOnly = true) != null
@@ -972,7 +1007,9 @@ class KiaAutoService : AccessibilityService() {
         }
         val btn = findExact(root, setOf("열기/닫기"), visibleOnly = true)
         if (btn == null) {
-            if (swipedBack < 3) { swipedBack++; p.log("트렁크: 버튼줄 2페이지로 넘김"); swipeRow(root, forward = true) }
+            // 넘기는 중에 또 넘기지 않도록 1초 간격
+            val t = System.currentTimeMillis()
+            if (swipedBack < 5 && t - swipeAt > 1_000) { swipeAt = t; swipedBack++; p.log("트렁크: 버튼줄 2페이지로 넘김"); swipeRow(root, forward = true) }
             return
         }
         // 버튼(아이콘) 위치를 3초간 꾹 누르기
@@ -988,38 +1025,74 @@ class KiaAutoService : AccessibilityService() {
         val x = tr.exactCenterX(); val y = if (target === btn) r.top - r.height() * 0.8f else tr.exactCenterY()
         val path = Path().apply { moveTo(x, y) }
         pressed = true
+        val run = runId; val pressAt = System.currentTimeMillis()
         // ★ 실측: 이전 버전은 '터치 제스처 권한'이 없어서 꾹 누르기가 조용히 실패했음 (capabilities=1)
         //   → 서비스 설정에 canPerformGestures 추가. 결과를 반드시 기록.
         val started = dispatchGesture(
             // ★ 실측: 3.5초면 트렁크가 닫히다가 멈춤 → 6초간 누름
             GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 6000)).build(),
             object : GestureResultCallback() {
-                override fun onCompleted(g: GestureDescription?) { p.log("트렁크: 6초 꾹 누르기 끝남") }
-                override fun onCancelled(g: GestureDescription?) { p.log("트렁크: 꾹 누르기가 중간에 끊김 (화면이 바뀌었거나 다른 터치)") }
+                // ★ 실측(12-23): '7초 뒤 끝내기' 예약 때문에 다 누른 직후의 다음 누름(닫기)이 지워짐 → 누르기가 끝나는 순간 바로 마무리
+                override fun onCompleted(g: GestureDescription?) { p.log("트렁크: 6초 꾹 누르기 끝남"); finishTrunk(run, true) }
+                override fun onCancelled(g: GestureDescription?) {
+                    val held = System.currentTimeMillis() - pressAt
+                    p.log("트렁크: 꾹 누르기가 ${held / 1000.0}초 만에 끊김 (화면이 바뀌었거나 다른 터치)")
+                    // 거의 못 눌렀으면 다시. 오래 눌렀다면 트렁크가 이미 움직였을 수 있어 자동으로 또 누르지 않음(반대로 움직일 수 있음)
+                    if (run == runId && pendingAction == "trunk" && held < 1_000 && trunkRetry < 2) {
+                        trunkRetry++; p.log("트렁크: 다시 누르기 ($trunkRetry/2)")
+                        h.postDelayed({ if (run == runId && pendingAction == "trunk") { pressed = false; process() } }, 700)
+                    } else finishTrunk(run, false)
+                }
             }, null
         )
         p.log("트렁크: '열기/닫기' 6초 꾹 누름 시작 (${if (started) "성공" else "실패 — 터치 권한 없음"})")
-        if (!started) {
-            // 보조: 길게 누르기 동작
-            var lc: AccessibilityNodeInfo? = btn; var ok = false
-            while (lc != null && !ok) { if (lc.isLongClickable) ok = lc.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK); lc = lc.parent }
-            p.log("트렁크: 길게 누르기 대체 ${if (ok) "성공" else "실패"}")
+        if (started) { toast("트렁크 버튼을 누르는 중… 6초간 화면을 만지지 마세요"); return }
+        // 보조: 길게 누르기 동작
+        var lc: AccessibilityNodeInfo? = btn; var ok = false
+        while (lc != null && !ok) { if (lc.isLongClickable) ok = lc.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK); lc = lc.parent }
+        p.log("트렁크: 길게 누르기 대체 ${if (ok) "성공" else "실패"}")
+        finishTrunk(run, false)
+    }
+
+    private fun toast(t: String) { try { android.widget.Toast.makeText(applicationContext, t, android.widget.Toast.LENGTH_LONG).show() } catch (_: Exception) {} }
+
+    /** 트렁크 진행 중에 또 눌렀을 때. true = 진행 중인 동작을 그대로 이어감 */
+    private fun trunkRepeat(): Boolean {
+        if (pendingAction != "trunk" || waitingUnlock || deferred) return false
+        if (pressed) {
+            p.log("트렁크: 이미 누르는 중 — 이번 누름은 무시")
+            toast("트렁크가 움직이는 중이에요. 멈춘 뒤 다시 누르세요"); return true
         }
+        p.log("트렁크: 준비 중에 또 누름 → 처음부터 다시 하지 않고 이어서 진행")
+        toast("트렁크 준비 중이에요. 잠시만 기다려 주세요")
+        if (kiaRoot() == null) { trunkLostAt = 0L; launchedAt = System.currentTimeMillis(); launchKia() } else nudge()
+        return true
+    }
+
+    private fun finishTrunk(run: Int, full: Boolean) {
+        if (run != runId || pendingAction != "trunk") return
+        Notifier.trunkDone(applicationContext, full)
+        done()
+        runUnlockAfterTrunk()
+        // ★ 트렁크만 쓰고 타지 않고 떠나도 잠기도록: 45초 뒤에도 안 탔으면 '멀어지면 잠금' 감시 시작
         h.postDelayed({
-            if (pendingAction == "trunk") {
-                Notifier.info(applicationContext, if (started) "트렁크 열기/닫기 요청했습니다" else "트렁크 누르기 실패 — 기록을 확인해 주세요")
-                done()
-                // ★ 트렁크만 쓰고 타지 않고 떠나도 잠기도록: 45초 뒤에도 안 탔으면 '멀어지면 잠금' 감시 시작
-                h.postDelayed({
-                    if (!p.inCar) {
-                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
-                            val s = Steps.current(applicationContext); if (s != null) p.stepsAtPark = s
-                            h.post { startLeaveWatch() }
-                        }
-                    }
-                }, 45_000L)
+            if (!p.inCar) {
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+                    val s = Steps.current(applicationContext); if (s != null) p.stepsAtPark = s
+                    h.post { startLeaveWatch() }
+                }
             }
-        }, 7000)
+        }, 45_000L)
+    }
+
+    /** 트렁크 때문에 미뤄둔 자동 열기 이어서 (그 사이 탔거나 다른 동작을 눌렀으면 안 함) */
+    private fun runUnlockAfterTrunk() {
+        if (!unlockAfterTrunk) return
+        unlockAfterTrunk = false
+        val dk = unlockAfterDkOnly
+        h.postDelayed({
+            if (pendingAction.isBlank() && !p.inCar && !p.braked) { dkOnly = dk; approachMode = false; p.log("트렁크 끝남 → 미뤄둔 열기 진행"); Jobs.unlockNow(applicationContext) }
+        }, 1_500L)
     }
 
     /**
@@ -1038,10 +1111,27 @@ class KiaAutoService : AccessibilityService() {
         }
         // 기아 앱 공지/광고 팝업이 홈을 가리는 경우 닫기 (트렁크·충전구 '닫기'와 헷갈리지 않게 문구로만)
         val popup = findExact(root, setOf("오늘하루보지않기", "다시보지않기", "오늘그만보기", "오늘하루그만보기", "다음에"), visibleOnly = true)
-        if (popup != null) { p.log("기아 앱 팝업 닫기"); clickOrTap(popup); return }
+        if (popup != null) {
+            // ★ 실측(12-19 12:39~12:41): '원격 공조 중에 스마트 키 없이…' 창에서 '다시 보지 않기'만 100초 동안 반복해 눌러 열기 실패
+            //   (체크만 되고 창은 안 닫힘) → 한 번 누른 뒤에도 남아 있으면 '확인/닫기', 그래도 남으면 뒤로가기
+            val t = System.currentTimeMillis()
+            if (t - popupAt < 1_200 || popupTries >= 8) return
+            popupAt = t; popupTries++
+            val okBtn = findExact(root, setOf("확인"), visibleOnly = true)
+                ?: if (collectVisibleText(root).distinct().size <= 8) findExact(root, setOf("닫기"), visibleOnly = true) else null
+            when {
+                popupTries == 1 -> { p.log("기아 앱 팝업 닫기"); clickOrTap(popup) }
+                okBtn != null && popupTries <= 4 -> { p.log("기아 앱 팝업이 남아 있음 → 확인/닫기 누름 ($popupTries)"); clickOrTap(okBtn) }
+                else -> { p.log("기아 앱 팝업이 남아 있음 → 뒤로가기 ($popupTries)"); performGlobalAction(GLOBAL_ACTION_BACK) }
+            }
+            return
+        }
         if (homeTries >= 6) return
         val home = findExact(root, setOf("홈"), visibleOnly = true)
         if (home != null) {
+            val t = System.currentTimeMillis()
+            if (t - homeTapAt < 1_000) return   // 화면이 바뀌는 중에 연달아 눌러 6번을 다 써버리지 않게
+            homeTapAt = t
             homeTries++
             p.log("기아 앱이 다른 화면에 있음 → '홈' 탭으로 이동")
             clickOrTap(home)
@@ -1068,7 +1158,7 @@ class KiaAutoService : AccessibilityService() {
     fun startLeaveWatch() {
         if (leaveWatching) return
         if (!p.masterOn || !p.autoLock) return
-        if (p.braked) { p.log("자동 동작 잠시 멈춤 중 — 멀어짐 감시 생략"); return }
+        if (p.lockBraked) { p.log("자동 동작 잠시 멈춤 중 — 멀어짐 감시 생략"); return }
         // ★ 실측: 이미 잠근 뒤 디지털키 모듈이 끊기면서 감시가 또 시작 → 1시간 뒤 차로 '다가가는' 걸음을
         //   '멀어짐'으로 보고 잠가버림. 최근 15분 안에 잠갔으면 시작하지 않음.
         // (그 뒤 다시 열었다면 — 잠깐 나갔다 돌아온 경우 — 잠금 감시를 해야 함)
@@ -1111,9 +1201,12 @@ class KiaAutoService : AccessibilityService() {
                             testNoDist = false
                             leaveWatching = false
                             if (p.noteAutoAndCheckBrake()) {
-                                p.log("⚠ 30분 안에 자동 동작이 너무 많음 → ${p.brakeMin}분간 자동 잠금·열기 멈춤 (오작동 방지)")
-                                Notifier.info(applicationContext, "자동 잠금·열기가 반복돼서 30분간 멈췄어요")
-                                return@post
+                                // ★ 실측(12-23 21:02): 정상적으로 타고 내렸는데 안전장치가 걸려 하차 잠금까지 막힘(차가 열린 채 남음)
+                                //   → 열어 둔 뒤 떠나는 '마지막 잠금'은 막지 않고, 자동 열기만 쉼
+                                val must = p.needsLock
+                                p.log("⚠ 30분 안에 자동 동작이 너무 많음 → ${p.brakeMin}분간 자동 열기 멈춤 (오작동 방지)" + if (must) " · 열린 차라서 이번 잠금은 진행" else "")
+                                Notifier.info(applicationContext, "자동 동작이 반복돼서 ${p.brakeMin}분간 자동 열기를 쉬어요")
+                                if (!must) return@post
                             }
                             p.log("${walked.toInt()}걸음 · 거리 확인 완료 → 바로 잠금")
                             Jobs.cancelLock(applicationContext)          // 예비 예약 취소
@@ -1135,7 +1228,7 @@ class KiaAutoService : AccessibilityService() {
      */
     private var nearSeenAt = 0L
     fun checkWalkAway(sm: Int) {
-        if (!p.masterOn || !p.autoLock || p.inCar || p.braked) return
+        if (!p.masterOn || !p.autoLock || p.inCar || p.lockBraked) return
         val now = System.currentTimeMillis()
         // 방금 잠근 직후(1분)의 '차 옆' 신호는 멀어지는 중이라 무시 — 그 뒤 다시 다가와 머문 경우만 인정
         if (sm >= BleNear.rssiAt(6.0, p.bleRef1m)) { if (now - p.lastLockAt > 60_000L) nearSeenAt = now; return }

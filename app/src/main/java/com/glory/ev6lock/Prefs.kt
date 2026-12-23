@@ -436,6 +436,10 @@ class Prefs(ctx: Context) {
         if (l.size > brakeCount) { brakeUntil = now + brakeMin * 60_000L; autoHist = ""; return true }
         return false
     }
+    /** 마지막 잠금 뒤에 열었거나 내렸음 = 아직 잠가야 하는 상태 */
+    val needsLock get() = maxOf(parkedAt, lastUnlockAt, lastDkUnlockAt) > lastLockAt
+    /** 자동 잠금을 쉬어야 하는지: 일시정지면 항상, 반복 안전장치면 이미 잠근 뒤일 때만 */
+    val lockBraked get() = paused || (System.currentTimeMillis() < brakeUntil && !needsLock)
     val braked get() = System.currentTimeMillis() < maxOf(brakeUntil, pausedUntil)
     /** 사용자가 누른 일시정지: 이 시각까지 자동 동작 쉼 */
     var pausedUntil: Long

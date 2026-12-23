@@ -286,7 +286,7 @@ class MainActivity : ComponentActivity() {
             val (heroTitle, heroSub, heroColor) = when {
                 !master -> Triple("자동 꺼짐", "자동 잠금·열기를 쉬는 중 · 버튼·위젯은 동작해요", Sub)
                 p.paused -> Triple("일시정지 중", "${java.text.SimpleDateFormat("HH:mm").format(java.util.Date(p.pausedUntil))}까지 자동 잠금·열기를 쉬어요", Red)
-                braked -> Triple("잠시 멈춤", "자동 동작이 반복돼 30분간 쉬어요", Red)
+                braked -> Triple("잠시 멈춤", "자동 동작이 반복돼 ${java.text.SimpleDateFormat("HH:mm").format(java.util.Date(p.brakeUntil))}까지 자동 열기를 쉬어요", Red)
                 accConnecting -> Triple("접근성 연결 중…", "잠시만 기다려 주세요", Blue)
                 accStuck -> Triple("접근성이 멈췄어요", "껐다가 다시 켜면 돌아와요 (아래 빨간 항목)", Red)
                 !allReady -> Triple("설정이 필요해요", "아래 빨간 항목을 눌러 켜주세요", Red)
@@ -361,14 +361,13 @@ class MainActivity : ComponentActivity() {
                     if (!KiaAutoService.isConnected) { status = "접근성 권한을 먼저 켜주세요" }
                     else {
                         mark("트렁크")
-                        status = "트렁크 요청 중… (차 근처에서만 가능)"
+                        status = "트렁크 준비 중… (차 근처에서만 가능)"
                         p.log("[수동] 트렁크 열기/닫기")
-                        KiaAutoService.arm("trunk", "")
-                        packageManager.getLaunchIntentForPackage("com.kia.oneapp.kr")?.let { startActivity(it) }
+                        KiaAutoService.request("trunk", "")   // 위젯과 같은 길로 (연달아 눌러도 안전)
                     }
                 }
             }
-            Text("차 근처에선 디지털키, 멀리선 원격으로 동작 · 트렁크는 차 근처에서만",
+            Text("차 근처에선 디지털키, 멀리선 원격으로 동작\n트렁크는 차 근처에서만 · 누를 때마다 열기 ↔ 닫기",
                 fontSize = 12.sp, color = Sub, modifier = Modifier.padding(start = 4.dp))
 
             // ── 준비 체크: 문제 있을 때만 표시 (모두 정상이면 숨김) ──
@@ -943,6 +942,7 @@ class MainActivity : ComponentActivity() {
                     Stepper("반복 안전장치가 걸리면 쉬는 시간", p.brakeMin, "분", 5, 120, listOf(5, 10, 15, 30, 60)) {
                         p.brakeMin = it; p.log("설정 저장: 반복 안전장치 쉬는 시간 ${it}분")
                     }
+                    Hint("쉬는 동안에도 열어 둔 차에서 멀어지면 잠금은 해요. 차에 타면 횟수를 새로 세요.")
                     Stepper("차 안으로 볼 거리 (이 안이면 알림 잠금 안 함)", p.carNearM, "m", 2, 10, listOf(2, 3, 4, 5, 6, 8)) {
                         p.carNearM = it; p.log("설정 저장: 차 안으로 보는 거리 ${it}m")
                     }

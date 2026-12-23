@@ -46,6 +46,15 @@ object Notifier {
     /** 처리 결과 알림: 조용히 뜨고 10초 뒤 저절로 사라짐 */
     fun info(ctx: Context, text: String) = nm(ctx).notify(1, base(ctx, text).setTimeoutAfter(10_000).build())
 
+    /** 트렁크를 누른 뒤: 같은 버튼으로 바로 반대 동작(열기↔닫기)을 할 수 있게 */
+    fun trunkDone(ctx: Context, full: Boolean) = nm(ctx).notify(
+        1, base(ctx, if (full) "트렁크 버튼을 눌렀어요. 한 번 더 누르면 반대로 움직여요 (열기 ↔ 닫기)"
+                     else "트렁크 누르기가 중간에 끊겼어요. 트렁크를 확인하고 다시 눌러 주세요")
+            .setContentTitle(if (full) "다가키 — 트렁크" else "다가키 — 트렁크 확인 필요")
+            .addAction(Notification.Action.Builder(null, if (full) "트렁크 한 번 더" else "다시 누르기", action(ctx, "TRUNK", 13)).build())
+            .setTimeoutAfter(60_000).build()
+    )
+
     /** 새 버전 알림: 누르거나 '업데이트'를 누르면 앱이 열리며 바로 다운로드 시작 */
     fun updateAvailable(ctx: Context, tag: String) {
         val open = PendingIntent.getActivity(

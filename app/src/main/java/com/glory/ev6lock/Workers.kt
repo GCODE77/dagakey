@@ -17,7 +17,7 @@ class LockWorker(ctx: Context, ps: WorkerParameters) : CoroutineWorker(ctx, ps) 
         val force = inputData.getBoolean("force", false)
 
         // ★ 실측: 주행 중(차 오디오 연결)에 자동 잠금이 실행된 사례 → 차 안이면 자동 잠금 안 함
-        if (!force && (!p.masterOn || !p.autoLock || p.braked)) { p.log("자동 잠금 꺼짐 → 예비 잠금 취소"); return Result.success() }
+        if (!force && (!p.masterOn || !p.autoLock || p.lockBraked)) { p.log("자동 잠금 꺼짐 → 예비 잠금 취소"); return Result.success() }
         if (!force && p.inCar) { p.log("차 안/주행 중 → 자동 잠금 취소"); return Result.success() }
         if (!force && Schedule.blocked(p, Schedule.LOCK)) { p.log("시간 설정(쉬는 시간·동작 시간 밖)이라 자동 잠금 안 함"); return Result.success() }
         // ★ 실측: 이미 잠갔는데 예비 잠금이 1시간 동안 '아직 차 근처'를 반복하다 또 잠금 → 하차 이후 잠갔으면 종료
@@ -120,8 +120,10 @@ object Jobs {
 
     fun cancelLock(ctx: Context) = WorkManager.getInstance(ctx).cancelUniqueWork("lock")
 
-    fun unlockNow(ctx: Context) {
+    fun unlockNow(ctx: Context, auto: Boolean = false) {
         val p = Prefs(ctx)
+        // ★ 실측(12-23 19:02:00): 트렁크를 누른 1초 뒤 '도착 → 다시 열기'가 끼어들어 트렁크가 취소됨
+        if (auto && KiaAutoService.holdForTrunk()) return
         // ★ 더 빨리(12-13): 접근성 서비스가 살아 있으면 WorkManager를 거치지 않고 바로 요청 (스케줄 대기 지연 제거)
         if (KiaAutoService.isConnected && !p.demoMode) {
             if (KiaAutoService.pendingAction == "unlock") return   // 이미 열기 진행 중 (기존 KEEP 동작과 동일)

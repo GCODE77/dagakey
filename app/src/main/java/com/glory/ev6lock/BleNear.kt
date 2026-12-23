@@ -309,7 +309,7 @@ class BleNearReceiver : BroadcastReceiver() {
                     BleNear.dwellStart = 0L; BleNear.dwellDoneAt = now; BleNear.dwellLockAt = p.lastLockAt
                     p.log("차 옆(${BleNear.dist(p, nearNow)})에 ${p.dwellSec}초 머묾 · 마지막 상태 잠김 → 열기 (${BleNear.dwellCount}/${p.dwellTries}번째)")
                     KiaAutoService.approachMode = false; KiaAutoService.dkOnly = !p.arrivalRemote
-                    Jobs.unlockNow(ctx); return
+                    Jobs.unlockNow(ctx, auto = true); return
                 }
             } else BleNear.dwellStart = 0L
         } else BleNear.dwellStart = 0L
@@ -366,7 +366,7 @@ class BleNearReceiver : BroadcastReceiver() {
         if (rise < 5) { skip(p, now, sm, "멀어진 뒤 최저보다 ${rise}dB만 강해짐 (다가오는 중 아님)"); return }
         // ★ 실측: 주행 중 차 신호가 세게 잡혀 '다가옴'으로 열기 실행 → 차 안이면 무시
         if (p.inCar) return
-        if (p.braked) return
+        if (p.braked) { skip(p, now, sm, if (p.paused) "일시정지 중" else "반복 안전장치로 자동 열기 쉬는 중"); return }   // ★ 12-23 21:09: 이유가 기록에 안 남아 원인을 알기 어려웠음
         // ★ 실측: 떠난 지 2.5분 만에 돌아왔는데 '3분 무시' 규칙 때문에 안 열림
         //   → 시간 대신 '실제로 멀리 갔다가 돌아오는지'로 판단 (내리자마자 다시 열리는 것도 방지)
         if (!p.farSinceLeave && now - p.lastLeftAt < 15 * 60_000) { skip(p, now, sm, "아직 충분히 멀리 가지 않았음"); return }
@@ -405,7 +405,7 @@ class BleNearReceiver : BroadcastReceiver() {
                         }
                     }
                 }, 45_000L)
-                if (KiaAutoService.pendingAction != "unlock") { KiaAutoService.dkOnly = !remote; Jobs.unlockNow(ctx) }
+                if (KiaAutoService.pendingAction != "unlock") { KiaAutoService.dkOnly = !remote; Jobs.unlockNow(ctx, auto = true) }
                 // ★ 도착했는데 앞선 '열기'가 아직 디지털키 연결만 기다리는 중 → 원격 허용으로 바꿔 바로 원격 열기를 보냄 (예전엔 그냥 무시되어 옆에서 기다림)
                 else if (remote && KiaAutoService.dkOnly && now > KiaAutoService.remoteBlockedUntil) { KiaAutoService.dkOnly = false; p.log("도착했는데 디지털키가 아직 안 붙음 → 대기 중인 열기를 원격으로도 보냄"); KiaAutoService.instance?.nudge() }
             }
@@ -428,7 +428,7 @@ class BleNearReceiver : BroadcastReceiver() {
         p.log("차 신호 감지 (${BleNear.dist(p, sm)}${if (rise < 99) ", 멀어진 뒤 최저 대비 +${rise}dB" else ""}) · 걷는 중 → 차에 다가옴, 열기 시작")
         if (p.noteAutoAndCheckBrake()) {
             p.log("⚠ 30분 안에 자동 동작이 너무 많음 → ${p.brakeMin}분간 자동 잠금·열기 멈춤 (오작동 방지)")
-            Notifier.info(ctx, "자동 잠금·열기가 반복돼서 30분간 멈췄어요")
+            Notifier.info(ctx, "자동 동작이 반복돼서 ${p.brakeMin}분간 자동 열기를 쉬어요")
             return
         }
         KiaAutoService.instance?.stopLeaveWatch()   // 다가오는 걸음을 멀어짐으로 오인 방지
@@ -440,6 +440,6 @@ class BleNearReceiver : BroadcastReceiver() {
         // ⏱ 원격을 안 쓰는(디지털키 전용) 열기에서만: 디지털키가 붙어도 도착할 거리에 올 때까지 기다렸다가 누름 + 타이밍 학습
         KiaAutoService.approachMode = p.timingOn && !p.approachRemote
         p.tuneArmed = KiaAutoService.approachMode; p.lateArrivalAt = 0
-        if (p.autoUnlock) { KiaAutoService.dkOnly = !p.approachRemote; Jobs.unlockNow(ctx) } else Notifier.askUnlock(ctx)
+        if (p.autoUnlock) { KiaAutoService.dkOnly = !p.approachRemote; Jobs.unlockNow(ctx, auto = true) } else Notifier.askUnlock(ctx)
     }
 }
