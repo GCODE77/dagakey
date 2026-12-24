@@ -218,7 +218,7 @@ class KiaAutoService : AccessibilityService() {
         if (pendingAction.isBlank()) return
         runId++; trunkLostAt = 0L; trunkRetry = 0; popupTries = 0; unlockAfterTrunk = false
         actionStart = 0L; swipedBack = 0; pressed = false; homeTries = 0; remoteSent = false; dkTaps = 0; dkTapAt = 0L; relaunch = 0; verifyStart = 0L; doorSeen = null; refreshedAt = 0L; verifyRefreshed = false; backCount = 0
-        lockVerifying = false; lockPressTries = 0
+        lockVerifying = false; lockPressTries = 0; lvOpenSeen = false
         wakeScreen()
         val km = getSystemService(KeyguardManager::class.java)
         // ★ 사용자 요청(12-13): 집 와이파이 연결 중이면 폰이 잠겨 있을 때 잠금 해제를 기다렸다가 기아 앱을 띄우지 않음
@@ -298,6 +298,32 @@ class KiaAutoService : AccessibilityService() {
     private var lockVerifying = false         // 디지털키로 잠근 뒤 제어탭에서 실제로 잠겼는지 확인 중
     private var lockPressTries = 0            // 디지털키 잠금 버튼을 누른 횟수 (안 잠기면 최대 3번까지)
     private var lvStart = 0L
+    private var lvOpenSeen = false            // 잠금을 누르고 새로고침한 뒤에도 '열림'을 봤는지
+    private var lockUnsure = 0                // '열림'을 본 채 확인이 끊겨 다시 확인하기로 한 횟수 (타거나 잠김 확인되면 0)
+    fun resetLockUnsure() { lockUnsure = 0 }
+
+    /**
+     * ★ 실측(12-24 16:39): 잠금을 눌렀는데 제어탭은 '열림'이었고, 기아 앱이 화면에서 사라지자 '완료'로 처리해 차가 열린 채 남음
+     *   → '열림'을 봤으면 완료로 치지 않고 1분 뒤부터 다시 확인·잠금 (최대 2번, 그래도 안 되면 알림)
+     * 돌려주는 값: true면 여기서 처리함(완료 처리 금지)
+     */
+    private fun endUnsureLock(why: String): Boolean {
+        if (!lvOpenSeen) return false
+        stopLeaveWatch(); lvOpenSeen = false
+        if (lockUnsure >= 2) {
+            p.log("⚠ $why · 마지막으로 본 상태가 '열림' → 다시 확인도 2번 다 씀, 실패로 알림")
+            p.lastLockAt = System.currentTimeMillis()   // 더 반복해서 기아 앱을 띄우지 않게
+            failFinal("lock"); launchedAt = 0L
+            return true
+        }
+        lockUnsure++
+        p.log("$why · 마지막으로 본 상태가 '열림' → 완료로 치지 않고 1분 뒤 다시 확인·잠금 ($lockUnsure/2)")
+        Notifier.info(applicationContext, "아직 '열림'으로 보여요. 1분 뒤 다시 잠가 볼게요")
+        done(); launchedAt = 0L
+        h.postDelayed({ if (!p.inCar && p.needsLock && pendingAction.isBlank()) startLeaveWatch() }, 60_000)
+        Jobs.scheduleLock(applicationContext, 2)       // 신호가 안 들릴 만큼 이미 멀리 갔을 때 대비
+        return true
+    }
     private var lvTabAt = 0L
     private var verifyStart = 0L              // 제어탭 버튼을 누른 시각 (상태가 바뀌는지 확인 중)
     private var doorSeen: DoorState? = null   // 마지막으로 본 문 상태
@@ -342,14 +368,14 @@ class KiaAutoService : AccessibilityService() {
     private fun finishAlready(what: String) {
         val act = pendingAction
         p.log("문이 이미 $what (제어탭 확인) → ${actionName()} 불필요")
-        if (act == "lock") { p.lastLockAt = System.currentTimeMillis(); stopLeaveWatch() }
+        if (act == "lock") { p.lastLockAt = System.currentTimeMillis(); stopLeaveWatch(); lockUnsure = 0; Notifier.lockOk(applicationContext) }
         else if (act == "unlock") p.lastDkUnlockAt = System.currentTimeMillis()   // 이미 열려 있으니 도착 단계 원격 보조 불필요
         Notifier.info(applicationContext, "문이 이미 $what")
         done()
     }
     /** 제어탭 버튼을 누른 뒤 상태가 실제로 바뀐 것을 확인 */
     private fun finishVerified() {
-        if (pendingAction == "lock") { p.lastLockAt = System.currentTimeMillis(); stopLeaveWatch() }
+        if (pendingAction == "lock") { p.lastLockAt = System.currentTimeMillis(); stopLeaveWatch(); lockUnsure = 0; Notifier.lockOk(applicationContext) }
         p.log("${actionName()} 완료 (제어탭에서 상태 확인됨)")
         Notifier.info(applicationContext, "${actionName()} 했습니다 [원격·상태 확인됨]")
         done()
@@ -566,6 +592,7 @@ class KiaAutoService : AccessibilityService() {
                         Notifier.info(applicationContext, "트렁크 실패 — 폰 화면을 켜고 다시 시도해 주세요")
                         done(); launchedAt = 0L; runUnlockAfterTrunk()
                     } else if (lockVerifying) {
+                        if (endUnsureLock("잠금 확인 중 기아 앱이 안 보임")) return
                         // 잠금 버튼은 이미 눌렀음 — 확인만 남았는데 기아 앱이 안 보임 → 더 붙잡지 않고 완료 처리
                         p.log("잠금 확인 중 기아 앱이 안 보임 → 버튼은 눌렀으므로 완료로 처리 (폰을 쓰는 중이면 방해하지 않음)")
                         lockVerifying = false; p.lastLockAt = System.currentTimeMillis(); stopLeaveWatch()
@@ -938,6 +965,7 @@ class KiaAutoService : AccessibilityService() {
             val tab = findExact(root, setOf("제어"), visibleOnly = true)
             if (tab != null && now - lvTabAt > 2_000) { lvTabAt = now; clickOrTap(tab); p.log("잠금 확인: 제어탭으로 이동") }
             if (now - lvStart > 20_000) {
+                if (endUnsureLock("잠금 확인: 문 상태를 더 읽지 못함")) return
                 p.log("잠금 확인: 문 상태를 읽지 못함 → 버튼은 눌렀으므로 완료로 처리")
                 lockVerifying = false
                 p.lastLockAt = now; stopLeaveWatch()
@@ -958,6 +986,7 @@ class KiaAutoService : AccessibilityService() {
         // ★ 실측(12-03 16:42): 디지털키 명령도 기아 서버에 '요청'으로 잡혀 10~20초간 '이전 요청 처리 중'이고 제어탭 상태도 늦게 바뀜
         //   → 누른 뒤 20초 안에는 '열림'이어도 다시 누르지 않고 기다리며 7초마다 새로고침 (연달아 눌러 3번 잠그던 문제)
         if (st == DoorState.UNLOCKED) {
+            if (refreshAged) lvOpenSeen = true
             if (now - lvStart < 20_000L) {
                 if (now - refreshedAt > 7_000L) { refreshedAt = now; doorSeen = null; p.log("잠금 확인: 아직 열림 표시 — 서버 반영을 기다리며 새로고침"); pullToRefresh() }
                 return
@@ -980,6 +1009,7 @@ class KiaAutoService : AccessibilityService() {
             return
         }
         if (now - lvStart > 45_000) {
+            if (endUnsureLock("잠금 확인: 시간 초과")) return
             p.log("잠금 확인: 시간 초과 → 눌렀으므로 완료로 처리")
             lockVerifying = false; p.lastLockAt = now; stopLeaveWatch(); done()
         }

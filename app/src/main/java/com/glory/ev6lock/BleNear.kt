@@ -39,6 +39,7 @@ object BleNear {
     @Volatile var lastSchedLogAt = 0L
     @Volatile var lastTraceAt = 0L
     @Volatile var traceCount = 0
+    @Volatile var reachedFor = 0L      // 이 '열린 시각'에 대해 차 옆(약 5m) 도착을 이미 처리함
     @Volatile var dwellStart = 0L      // 차 옆에 머물기 시작한 시각
     @Volatile var dwellDoneAt = 0L
     @Volatile var dwellCount = 0       // 같은 잠금에 대해 '머물면 열기'를 시도한 횟수
@@ -289,6 +290,22 @@ class BleNearReceiver : BroadcastReceiver() {
             return
         }
 
+        // ★ 사용자 요청(12-24): 멀리서 열렸는데 늦게 도착하면 차가 30초 만에 스스로 다시 잠겨 있음
+        //   → 연 뒤 '처음으로' 차 옆(약 5m)에 온 때가 30초를 넘겼으면 한 번 더 열기 (연 것 하나에 1번, 10분 안. 30초 안에 왔으면 안 함)
+        val dkAt = p.lastDkUnlockAt
+        if (!p.inCar && dkAt > p.lastLockAt && dkAt > p.parkedAt && now - dkAt < 10 * 60_000L && BleNear.reachedFor != dkAt) {
+            val near3 = BleNear.smooth(3_000) ?: best
+            if (near3 >= BleNear.rssiAt(5.0, p.bleRef1m)) {
+                if (now - dkAt <= 30_000L) { BleNear.reachedFor = dkAt; p.log("연 뒤 ${(now - dkAt) / 1000}초 만에 차 옆 도착 (${BleNear.dist(p, near3)}) → 30초 안이라 다시 열지 않음") }
+                else if (!p.atHome && !p.braked && KiaAutoService.pendingAction.isBlank()) {
+                    BleNear.reachedFor = dkAt; p.arrivedDone = true
+                    p.log("연 뒤 ${(now - dkAt) / 1000}초 만에 차 옆 도착 (${BleNear.dist(p, near3)}) → 차가 스스로 다시 잠겼을 수 있어 한 번 더 열기")
+                    KiaAutoService.approachMode = false; KiaAutoService.dkOnly = !p.arrivalRemote
+                    Jobs.unlockNow(ctx, auto = true); return
+                }
+            }
+        }
+
         // ★ 사용자 요청(12-12): 잠깐 다녀와서 잠겼는데 안 열릴 때 → 차 옆(약 5m)에 설정한 초만큼 머물면 열기
         //   마지막으로 잠근 뒤 디지털키로 연 적이 없을 때만(= 잠겨 있을 때) → 열려 있으면 다시 하지 않음
         //   ★ 12-13: 시동 안 걸고 차 안에 앉아 있으면 이게 2분마다 반복돼 기아 앱이 계속 떴음
@@ -394,7 +411,7 @@ class BleNearReceiver : BroadcastReceiver() {
                 p.log("차 바로 옆 도착 (${BleNear.dist(p, sm)}, 기준 ${p.arrivalMeters}m) → " +
                     if (dkDone) "30초 자동잠금 대비 디지털키로 다시 열기"
                     else if (remote) "디지털키로 아직 못 열어서 원격으로도 열기" else "다시 열기")
-                BleNear.stop(ctx)
+                // ★ 12-24: 예전엔 여기서 신호 검색을 꺼서 45초 동안 차 옆에 왔는지 몰랐음 → 계속 들음 (타면 자동으로 꺼짐)
                 // ★ 실측(12-11): 열어 놓고 안 타고(트렁크만 쓰고 등) 그냥 떠나면 잠그는 신호(차 오디오 끊김)가 없어 열린 채 남음
                 //   → 도착 45초 뒤에도 안 탔으면 '멀어지면 잠금' 감시 시작
                 android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
